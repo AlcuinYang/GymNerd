@@ -10,6 +10,7 @@ final class OpenAICompatibleProvider: LLMProvider {
 
     private let apiKey: String
     private let visionModel: String?
+    private let fixedTemperature: Double?
     private let urlSession: URLSession
 
     init(config: ProviderConfig, urlSession: URLSession = .shared) {
@@ -20,6 +21,7 @@ final class OpenAICompatibleProvider: LLMProvider {
         self.supportsToolUse = config.supportsToolUse
         self.apiKey = config.apiKey
         self.visionModel = config.visionModel
+        self.fixedTemperature = config.fixedTemperature
         self.urlSession = urlSession
     }
 
@@ -57,7 +59,7 @@ final class OpenAICompatibleProvider: LLMProvider {
                     name: nil
                 )
             ],
-            temperature: 0.2,
+            temperature: fixedTemperature ?? 0.2,
             maxTokens: 2048,
             stream: false,
             tools: nil
@@ -94,7 +96,7 @@ final class OpenAICompatibleProvider: LLMProvider {
                     let payload = ChatCompletionRequest(
                         model: model,
                         messages: messages.map { .init(role: $0.role.rawValue, content: [.text(.init(text: $0.content))], toolCallID: $0.toolCallId, name: $0.toolName) },
-                        temperature: config.temperature,
+                        temperature: fixedTemperature ?? config.temperature,
                         maxTokens: config.maxTokens,
                         stream: config.stream,
                         tools: tools?.map { ChatToolDefinition(from: $0) }
@@ -102,7 +104,12 @@ final class OpenAICompatibleProvider: LLMProvider {
 
                     let request = try makeRequest(path: "chat/completions", body: payload)
                     let (bytes, response) = try await urlSession.bytes(for: request)
-                    try validateResponse(response, data: nil)
+                    // 流式接口 400 时需要先读 body 才能获得错误详情
+                    if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                        var errorBody = ""
+                        for try await line in bytes.lines { errorBody += line }
+                        try validateResponse(response, data: errorBody.data(using: .utf8))
+                    }
 
                     var toolState: [String: ToolAccumulator] = [:]
 
@@ -228,6 +235,16 @@ private struct ChatCompletionRequest: Encodable {
         case stream
         case tools
     }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(model, forKey: .model)
+        try container.encode(messages, forKey: .messages)
+        try container.encode(temperature, forKey: .temperature)
+        try container.encode(maxTokens, forKey: .maxTokens)
+        try container.encode(stream, forKey: .stream)
+        try container.encodeIfPresent(tools, forKey: .tools)
+    }
 }
 
 private struct ChatRequestMessage: Encodable {
@@ -241,6 +258,20 @@ private struct ChatRequestMessage: Encodable {
         case content
         case toolCallID = "tool_call_id"
         case name
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(role, forKey: .role)
+        // 纯文本消息使用字符串格式，兼容不支持数组 content 的 provider（DeepSeek / Kimi 等）
+        // 多模态消息（含图片）才使用数组格式
+        if content.count == 1, case .text(let t) = content[0] {
+            try container.encode(t.text, forKey: .content)
+        } else {
+            try container.encode(content, forKey: .content)
+        }
+        try container.encodeIfPresent(toolCallID, forKey: .toolCallID)
+        try container.encodeIfPresent(name, forKey: .name)
     }
 }
 

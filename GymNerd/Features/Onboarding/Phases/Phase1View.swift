@@ -88,8 +88,16 @@ struct Phase1View: View {
                 viewModel.draft.targetWeightKg = nil
                 viewModel.advance()
             }
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 15, weight: .semibold, design: .rounded))
+            .foregroundStyle(Color.textSecondary)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(Color.backgroundPrimary.opacity(0.96))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.84), lineWidth: 1)
+            )
         }
         .opacity(viewModel.shouldAskTargetWeight ? 1 : 0.45)
         .allowsHitTesting(viewModel.shouldAskTargetWeight)
@@ -102,50 +110,104 @@ struct Phase1View: View {
                 viewModel.draft.targetDate = nil
                 viewModel.advance()
             }
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 15, weight: .semibold, design: .rounded))
+            .foregroundStyle(Color.textSecondary)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(Color.backgroundPrimary.opacity(0.96))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.84), lineWidth: 1)
+            )
         }
         .opacity(viewModel.shouldAskTargetDate ? 1 : 0.45)
         .allowsHitTesting(viewModel.shouldAskTargetDate)
     }
 
     private func numberStep(value: Binding<Double>, label: String, step: Double) -> some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 18) {
+            Text(label)
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color.textSecondary)
+
             HStack(spacing: 18) {
-                Button { value.wrappedValue -= step } label: {
-                    Image(systemName: "minus")
-                        .font(.system(size: 18, weight: .bold))
-                        .frame(width: 48, height: 48)
-                        .background(Color.brandLight)
-                        .clipShape(Circle())
-                }
+                pickerColumn(
+                    values: wholeValues(for: label, current: value.wrappedValue),
+                    selected: Binding(
+                        get: { Int(value.wrappedValue.rounded(.down)) },
+                        set: { newValue in
+                            let decimal = step == 1 ? 0.0 : value.wrappedValue.truncatingRemainder(dividingBy: 1)
+                            value.wrappedValue = Double(newValue) + decimal
+                        }
+                    ),
+                    suffix: step == 1 ? label : nil
+                )
 
-                VStack(spacing: 8) {
-                    Text(value.wrappedValue.formatted(.number.precision(.fractionLength(step == 1 ? 0 : 1))))
-                        .font(.system(size: 56, weight: .bold, design: .rounded))
-                        .foregroundStyle(Color.brandPrimary)
-                    Text(label)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity)
-
-                Button { value.wrappedValue += step } label: {
-                    Image(systemName: "plus")
-                        .font(.system(size: 18, weight: .bold))
-                        .frame(width: 48, height: 48)
-                        .background(Color.brandLight)
-                        .clipShape(Circle())
+                if step != 1 {
+                    pickerColumn(
+                        values: [0, 5],
+                        selected: Binding(
+                            get: { value.wrappedValue.truncatingRemainder(dividingBy: 1) >= 0.5 ? 5 : 0 },
+                            set: { decimal in
+                                let whole = floor(value.wrappedValue)
+                                value.wrappedValue = whole + (decimal == 5 ? 0.5 : 0)
+                            }
+                        ),
+                        suffix: nil,
+                        formatter: { $0 == 0 ? ".0" : ".5" }
+                    )
                 }
             }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(Color.backgroundPrimary.opacity(0.94))
+            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
+            )
+            .shadow(color: Color.brandPrimary.opacity(0.08), radius: 18, x: 0, y: 6)
 
-            TextField("", value: value, format: .number)
-                .keyboardType(.decimalPad)
-                .font(.title3)
-                .multilineTextAlignment(.center)
-                .padding()
-                .background(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            Text(value.wrappedValue.formatted(.number.precision(.fractionLength(step == 1 ? 0 : 1))) + " " + label)
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .foregroundStyle(Color.brandPrimary)
         }
+    }
+
+    private func wholeValues(for label: String, current: Double) -> [Int] {
+        if label == "cm" {
+            return Array(100...220)
+        }
+        let lower = max(25, Int(current.rounded(.down)) - 35)
+        let upper = min(160, Int(current.rounded(.down)) + 35)
+        return Array(lower...upper)
+    }
+
+    private func pickerColumn(
+        values: [Int],
+        selected: Binding<Int>,
+        suffix: String?,
+        formatter: @escaping (Int) -> String = { "\($0)" }
+    ) -> some View {
+        Picker("", selection: selected) {
+            ForEach(values, id: \.self) { item in
+                Text(formatter(item))
+                    .font(.system(size: 28, weight: .bold, design: .rounded))
+                    .tag(item)
+            }
+        }
+        .pickerStyle(.wheel)
+        .frame(maxWidth: .infinity)
+        .frame(height: 180)
+        .overlay(alignment: .bottom) {
+            if let suffix {
+                Text(suffix)
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.textSecondary)
+                    .padding(.bottom, 8)
+            }
+        }
+        .clipped()
     }
 }

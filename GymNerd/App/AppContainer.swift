@@ -46,10 +46,11 @@ final class AppContainer: ObservableObject {
         primaryProviderConfig = initialProviderConfig
         visionProviderConfig = initialVisionProviderConfig
         separateVisionProviderEnabled = initialSeparateVisionProviderEnabled
-        do {
-            modelContainer = try Self.makeModelContainer(cloudSyncEnabled: initialCloudSyncEnabled)
-        } catch {
-            fatalError("无法创建 ModelContainer: \(error.localizedDescription)")
+        let bootstrapResult = Self.bootstrapModelContainer(preferredCloudSyncEnabled: initialCloudSyncEnabled)
+        modelContainer = bootstrapResult.container
+        if bootstrapResult.cloudSyncEnabled != initialCloudSyncEnabled {
+            cloudSyncEnabled = bootstrapResult.cloudSyncEnabled
+            UserDefaults.standard.set(bootstrapResult.cloudSyncEnabled, forKey: Self.iCloudSyncEnabledKey)
         }
 
         llmRouter = LLMRouter()
@@ -66,6 +67,64 @@ final class AppContainer: ObservableObject {
         }
 
         return try ModelContainer(for: gymNerdSchema, configurations: config)
+    }
+
+    private static func bootstrapModelContainer(preferredCloudSyncEnabled: Bool) -> (container: ModelContainer, cloudSyncEnabled: Bool) {
+        do {
+            return (try makeModelContainer(cloudSyncEnabled: preferredCloudSyncEnabled), preferredCloudSyncEnabled)
+        } catch {
+            NSLog("GymNerd SwiftData bootstrap failed with cloudSyncEnabled=%@ error=%@", String(preferredCloudSyncEnabled), error.localizedDescription)
+        }
+
+        if preferredCloudSyncEnabled {
+            do {
+                return (try makeModelContainer(cloudSyncEnabled: false), false)
+            } catch {
+                NSLog("GymNerd SwiftData local fallback failed error=%@", error.localizedDescription)
+            }
+        }
+
+        purgePersistentStoreFiles()
+
+        do {
+            return (try makeModelContainer(cloudSyncEnabled: false), false)
+        } catch {
+            fatalError("无法创建 ModelContainer: \(error.localizedDescription)")
+        }
+    }
+
+    private static func purgePersistentStoreFiles() {
+        let fileManager = FileManager.default
+        guard let appSupportURL = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+            return
+        }
+
+        let rootURL = appSupportURL.appendingPathComponent(Bundle.main.bundleIdentifier ?? "GymNerd", isDirectory: true)
+        let fallbackURL = appSupportURL
+        let candidateDirectories = [rootURL, fallbackURL]
+
+        for directoryURL in candidateDirectories {
+            guard let contents = try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil) else {
+                continue
+            }
+
+            for fileURL in contents where shouldPurgePersistentStoreFile(fileURL) {
+                try? fileManager.removeItem(at: fileURL)
+            }
+        }
+    }
+
+    private static func shouldPurgePersistentStoreFile(_ url: URL) -> Bool {
+        let name = url.lastPathComponent.lowercased()
+        let removableNames = [
+            "default.store",
+            "default.store-wal",
+            "default.store-shm",
+            "default.sqlite",
+            "default.sqlite-wal",
+            "default.sqlite-shm"
+        ]
+        return removableNames.contains(name) || name.hasPrefix("gymnerd") && (name.hasSuffix(".store") || name.hasSuffix(".sqlite"))
     }
 
     func configurePrimaryProvider(_ config: ProviderConfig, persist: Bool = true) {

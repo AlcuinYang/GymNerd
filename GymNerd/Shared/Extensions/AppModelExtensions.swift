@@ -76,6 +76,106 @@ extension DataSource {
     }
 }
 
+extension Goal {
+    var displayName: String {
+        switch self {
+        case .loseWeight: "减脂"
+        case .gainMuscle: "增肌"
+        case .maintain: "维持"
+        case .recomposition: "体态重塑"
+        }
+    }
+}
+
+extension Gender {
+    var displayName: String {
+        switch self {
+        case .male: "男"
+        case .female: "女"
+        case .other: "其他"
+        }
+    }
+}
+
+extension OccupationType {
+    var displayName: String {
+        switch self {
+        case .student: "学生"
+        case .office: "久坐办公"
+        case .physical: "体力工作"
+        case .freelance: "自由职业"
+        case .other: "其他"
+        }
+    }
+}
+
+extension ActivityLevel {
+    var displayName: String {
+        switch self {
+        case .sedentary: "久坐"
+        case .light: "轻量活动"
+        case .moderate: "中等活动"
+        case .active: "活跃"
+        case .veryActive: "高强度活跃"
+        }
+    }
+}
+
+extension CookingAbility {
+    var displayName: String {
+        switch self {
+        case .none: "不会做饭"
+        case .basic: "简单料理"
+        case .intermediate: "日常熟练"
+        case .advanced: "进阶烹饪"
+        }
+    }
+}
+
+extension TrainingLevel {
+    var displayName: String {
+        switch self {
+        case .beginner: "新手"
+        case .intermediate: "进阶"
+        case .advanced: "高级"
+        }
+    }
+}
+
+extension Equipment {
+    var displayName: String {
+        switch self {
+        case .gym: "健身房"
+        case .dumbbells: "哑铃"
+        case .barbell: "杠铃"
+        case .bodyweight: "徒手"
+        case .resistanceBand: "弹力带"
+        case .kettlebell: "壶铃"
+        case .machine: "固定器械"
+        case .treadmill: "跑步机"
+        case .bicycle: "单车"
+        case .other: "其他"
+        }
+    }
+}
+
+extension DietaryRestriction {
+    var displayName: String {
+        switch self {
+        case .vegetarian: "素食"
+        case .vegan: "纯素"
+        case .halal: "清真"
+        case .lactoseFree: "无乳糖"
+        case .glutenFree: "无麸质"
+        case .nutFree: "坚果过敏"
+        case .lowSugar: "控糖"
+        case .lowSodium: "低钠"
+        case .seafoodFree: "不吃海鲜"
+        case .other: "无限制"
+        }
+    }
+}
+
 extension Calendar {
     func startOfWeek(for date: Date) -> Date? {
         dateInterval(of: .weekOfYear, for: date)?.start
@@ -94,5 +194,46 @@ extension Array {
     subscript(safe index: Int) -> Element? {
         guard indices.contains(index) else { return nil }
         return self[index]
+    }
+}
+
+extension UserProfile {
+    func resetForOnboarding() {
+        nickname = ""
+        birthDate = .now
+        gender = .other
+        heightCm = 0
+        occupation = .other
+        occupationDetail = ""
+        activityLevel = .sedentary
+        sleepHoursPerDay = 8
+        primaryGoal = .maintain
+        targetWeightKg = nil
+        targetBodyFatPercent = nil
+        targetDate = nil
+        dietaryRestrictions = []
+        cuisinePreferences = []
+        cookingAbility = .basic
+        dailyBudget = nil
+        trainingExperience = .beginner
+        availableEquipment = []
+        trainingDaysPerWeek = 3
+        sessionDurationMin = 60
+        injuriesOrLimitations = ""
+        onboardingCompleted = false
+        onboardingPhase = .phase0
+        dailyWaterGoalMl = 2000
+        hydrationReminderEnabled = false
+        hydrationReminderIntervalMin = 60
+        hydrationReminderStartHour = 8
+        hydrationReminderEndHour = 22
+        healthKitConnected = false
+        lastHealthSyncAt = nil
+        averageSleepHours7d = nil
+        restingHeartRateBpm = nil
+        averageSteps7d = nil
+        averageActiveCalories7d = nil
+        workoutCount14d = 0
+        updatedAt = .now
     }
 }

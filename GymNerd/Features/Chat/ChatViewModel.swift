@@ -61,6 +61,7 @@ final class ChatViewModel: ObservableObject {
                 }
             }
         } catch let llmError as LLMError {
+            print("[ChatViewModel] LLMError: \(llmError)")
             bubbles.removeLast()
             appContainer?.present(error: llmError)
         } catch {

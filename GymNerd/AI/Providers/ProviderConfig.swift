@@ -10,6 +10,8 @@ struct ProviderConfig: Codable, Hashable {
     var visionModel: String?
     var supportsToolUse: Bool
     var supportsVision: Bool
+    /// 若不为 nil，则忽略 ChatConfig.temperature，强制使用此值（如 Kimi 只允许 temperature=1）
+    var fixedTemperature: Double? = nil
 }
 
 extension ProviderConfig {
@@ -21,10 +23,11 @@ extension ProviderConfig {
                 name: "Kimi",
                 baseURL: URL(string: "https://api.moonshot.cn/v1")!,
                 apiKey: "",
-                model: "moonshot-v1-8k",
+                model: "kimi-k2-0711-preview",
                 visionModel: "moonshot-v1-vision",
                 supportsToolUse: true,
-                supportsVision: true
+                supportsVision: true,
+                fixedTemperature: 1.0
             )
         case .deepseek:
             ProviderConfig(

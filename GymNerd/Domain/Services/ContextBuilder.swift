@@ -59,7 +59,22 @@ struct ContextBuilder {
         ]
 
         if let profile = context.userProfile {
-            sections.append("用户目标：\(profile.primaryGoal.rawValue)")
+            sections.append("用户目标：\(profile.primaryGoal.displayName)")
+            if let sleep = profile.averageSleepHours7d {
+                sections.append("近 7 天平均睡眠：\(sleep.formatted(.number.precision(.fractionLength(1)))) 小时")
+            }
+            if let restingHeartRate = profile.restingHeartRateBpm {
+                sections.append("最近静息心率：\(restingHeartRate.formatted(.number.precision(.fractionLength(0)))) bpm")
+            }
+            if let steps = profile.averageSteps7d {
+                sections.append("近 7 天平均步数：\(steps.formatted(.number.precision(.fractionLength(0)))) 步")
+            }
+            if let activeCalories = profile.averageActiveCalories7d {
+                sections.append("近 7 天平均活动热量：\(activeCalories.formatted(.number.precision(.fractionLength(0)))) kcal")
+            }
+            if let workoutCount = profile.workoutCount14d, workoutCount > 0 {
+                sections.append("近 14 天训练次数：\(workoutCount)")
+            }
         }
 
         if context.pendingNudges.isEmpty == false {

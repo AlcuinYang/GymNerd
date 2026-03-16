@@ -74,6 +74,7 @@ struct PlanView: View {
             }
             .background(Color.backgroundSecondary.ignoresSafeArea())
             .navigationTitle("计划")
+            .toolbarTitleDisplayMode(.inline)
             .task {
                 guard isBootstrapping else { return }
                 try? await Task.sleep(for: .milliseconds(220))
@@ -117,35 +118,35 @@ struct PlanView: View {
     }
 
     private func heroHeader(_ plan: Plan) -> some View {
-        GNCard {
-            VStack(alignment: .leading, spacing: .spacingMD) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: .spacingXS) {
-                        HStack(spacing: .spacingSM) {
-                            GNChip(title: "本周计划", tint: Color.white.opacity(0.18), foreground: .white)
-                            if selectedWeekday == Weekday(date: .now) {
-                                GNChip(title: "今天", tint: Color.white.opacity(0.12), foreground: .white)
-                            }
+        VStack(alignment: .leading, spacing: .spacingMD) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: .spacingXS) {
+                    HStack(spacing: .spacingSM) {
+                        GNChip(title: "本周计划", tint: Color.white.opacity(0.18), foreground: .white)
+                        if selectedWeekday == Weekday(date: .now) {
+                            GNChip(title: "今天", tint: Color.white.opacity(0.12), foreground: .white)
                         }
-                        Text(plan.title)
-                            .font(.system(size: 28, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                        Text(weekRangeText)
-                            .foregroundStyle(Color.white.opacity(0.76))
                     }
-                    Spacer()
-                    Image(systemName: "calendar.badge.clock")
-                        .font(.system(size: 24, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.86))
+                    Text(plan.title)
+                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text(weekRangeText)
+                        .foregroundStyle(Color.white.opacity(0.76))
                 }
+                Spacer()
+                Image(systemName: "calendar.badge.clock")
+                    .font(.system(size: 24, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.86))
+            }
 
-                HStack(spacing: .spacingSM) {
-                    planStat(title: "当天餐卡", value: "\(selectedMealCount)")
-                    planStat(title: "当天训练", value: "\(selectedWorkoutCount)")
-                    planStat(title: "状态", value: selectedWorkoutCount == 0 ? "恢复" : "已安排")
-                }
+            HStack(spacing: .spacingSM) {
+                planStat(title: "当天餐卡", value: "\(selectedMealCount)")
+                planStat(title: "当天训练", value: "\(selectedWorkoutCount)")
+                planStat(title: "状态", value: selectedWorkoutCount == 0 ? "恢复" : "已安排")
             }
         }
+        .padding(.spacingLG)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: .radiusMD, style: .continuous)
                 .fill(
@@ -156,6 +157,7 @@ struct PlanView: View {
                     )
                 )
         )
+        .shadow(color: Color.brandPrimary.opacity(0.25), radius: 16, x: 0, y: 8)
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
     }

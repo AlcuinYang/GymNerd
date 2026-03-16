@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 63;
+	objectVersion = 77;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -229,7 +229,7 @@
 		D18B2CEB10C63026C81D0D38 /* ExerciseRecord.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExerciseRecord.swift; sourceTree = "<group>"; };
 		D728D935EF7465B1C4EC5202 /* LLMProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LLMProvider.swift; sourceTree = "<group>"; };
 		D8BFF43FB070BCA91ADF5788 /* Equipment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Equipment.swift; sourceTree = "<group>"; };
-		D8F5B0F5108943D7B9CFDE59 /* GymNerd.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GymNerd.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D8F5B0F5108943D7B9CFDE59 /* GymNerd.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = GymNerd.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		D902FD130DEA0FD6B26F28F8 /* PlanType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanType.swift; sourceTree = "<group>"; };
 		DC4EB4E76F102D07D480C368 /* OnboardingViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingViewModel.swift; sourceTree = "<group>"; };
 		DE16C96BEC41E3BE957DE965 /* CardAlternativesSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardAlternativesSheet.swift; sourceTree = "<group>"; };
@@ -238,6 +238,7 @@
 		E3EAE2EE569F7929DCDE130A /* Phase4View.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Phase4View.swift; sourceTree = "<group>"; };
 		E55E2273DCB47EA3A8A6F086 /* GNErrorBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GNErrorBanner.swift; sourceTree = "<group>"; };
 		E868B48F693F1E237505CE07 /* AnthropicProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnthropicProvider.swift; sourceTree = "<group>"; };
+		E91B1F247CDF0AA01B2876A5 /* GymNerd.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = GymNerd.entitlements; sourceTree = "<group>"; };
 		EFF42A9F3F8105531D8D1DA7 /* GNCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GNCard.swift; sourceTree = "<group>"; };
 		F13A89EBD48672491DAE2A6F /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		F34B21E3344D76522BEA7D6E /* ActivityLevel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ActivityLevel.swift; sourceTree = "<group>"; };
@@ -527,6 +528,7 @@
 		C5C763D5DC470176572AC30E /* GymNerd */ = {
 			isa = PBXGroup;
 			children = (
+				E91B1F247CDF0AA01B2876A5 /* GymNerd.entitlements */,
 				1AC91DB92BC7815D8E8BFEC0 /* AI */,
 				F20D3D831DCEF65048C47342 /* App */,
 				FCFBB93E308E26341B78EEA1 /* Data */,
@@ -660,9 +662,11 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					69574E49EEAC5ADF0391803C = {
+						DevelopmentTeam = N7PZMK2XN5;
 						ProvisioningStyle = Automatic;
 					};
 					C14B5900BDEC35FAFE8D8BD7 = {
+						DevelopmentTeam = N7PZMK2XN5;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -677,6 +681,7 @@
 			);
 			mainGroup = 33D47C4A505BEFFFDB93C4AB;
 			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
@@ -830,6 +835,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = N7PZMK2XN5;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -837,7 +843,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.gymnerd.app.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.alcuin.gymnerd.tests;
 				PRODUCT_NAME = GymNerdTests;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.9;
@@ -906,10 +912,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GymNerd/GymNerd.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = N7PZMK2XN5;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "GymNerd 会读取你的体重、睡眠、心率和活动数据，用于生成更贴近你状态的训练与饮食建议。";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "GymNerd 会在你记录饮食、饮水和训练时同步写入 Apple 健康，保持数据一致。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -932,10 +941,13 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = GymNerd/GymNerd.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = N7PZMK2XN5;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "GymNerd 会读取你的体重、睡眠、心率和活动数据，用于生成更贴近你状态的训练与饮食建议。";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "GymNerd 会在你记录饮食、饮水和训练时同步写入 Apple 健康，保持数据一致。";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -1022,6 +1034,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = N7PZMK2XN5;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -1029,7 +1042,7 @@
 					"@executable_path/Frameworks",
 					"@loader_path/Frameworks",
 				);
-				PRODUCT_BUNDLE_IDENTIFIER = com.gymnerd.app.tests;
+				PRODUCT_BUNDLE_IDENTIFIER = com.alcuin.gymnerd.tests;
 				PRODUCT_NAME = GymNerdTests;
 				SDKROOT = iphoneos;
 				SWIFT_VERSION = 5.9;

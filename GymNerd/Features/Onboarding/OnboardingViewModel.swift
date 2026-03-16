@@ -54,9 +54,9 @@ final class OnboardingViewModel: ObservableObject {
     @Published var phase4Done = false
     @Published var generatedPlan: GeneratedPlanResponse?
     @Published var connectionMode: ConnectionMode? = .vip
-    @Published var selectedProviderType: ProviderChoice = .deepseek
+    @Published var selectedProviderType: ProviderChoice = .kimi
     @Published var apiKey = ""
-    @Published var modelName = "deepseek-chat"
+    @Published var modelName = "kimi-k2-0711-preview"
     @Published var providerValidationError: String?
     @Published var isValidatingProvider = false
     @Published var isPhase4Streaming = false
@@ -394,7 +394,11 @@ final class OnboardingViewModel: ObservableObject {
             generatedPlan = plan
             savedPlan = try persist(plan: plan, modelContext: modelContext)
         } catch {
-            phase6Error = error.localizedDescription
+            let fallback = makeFallbackPlan()
+            generatedPlan = fallback
+            savedPlan = try? persist(plan: fallback, modelContext: modelContext)
+            phase6StreamedText = phase6StreamedText.isEmpty ? "模型返回不完整，已基于问卷信息生成可用的首周计划。" : phase6StreamedText
+            phase6Error = nil
         }
     }
 
@@ -543,11 +547,38 @@ final class OnboardingViewModel: ObservableObject {
         guard let router else { return "" }
         let messages = [ChatMessage(role: .system, content: prompt), ChatMessage(role: .user, content: "请开始生成。")]
         var output = ""
+        var jsonDepth = 0
+        var scanCursor: String.Index? = nil   // 已扫描到的位置
+        var jsonEndIndex: String.Index? = nil // JSON 根级 } 的位置
+
         do {
             for try await event in router.chat(messages: messages, config: ChatConfig(temperature: 0.6, maxTokens: 4096, stream: true)) {
                 if case .text(let text) = event {
                     output += text
-                    phase6StreamedText = output
+                    // 只扫描新增的字符，定位 JSON 根级结束位置
+                    if jsonEndIndex == nil {
+                        let start = scanCursor ?? output.startIndex
+                        for idx in output[start...].indices {
+                            let char = output[idx]
+                            if char == "{" { jsonDepth += 1 }
+                            else if char == "}" {
+                                jsonDepth -= 1
+                                if jsonDepth == 0 {
+                                    jsonEndIndex = idx
+                                    break
+                                }
+                            }
+                        }
+                        scanCursor = output.endIndex
+                    }
+                    // JSON 结束后才把中文简析实时展示给用户
+                    if let end = jsonEndIndex {
+                        let afterJSON = String(output[output.index(after: end)...])
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        if afterJSON.isEmpty == false {
+                            phase6StreamedText = afterJSON
+                        }
+                    }
                 }
             }
         } catch {
@@ -557,7 +588,12 @@ final class OnboardingViewModel: ObservableObject {
     }
 
     private func parseGeneratedPlan(from response: String) throws -> GeneratedPlanResponse {
-        guard let json = firstJSONObject(in: response),
+        let sanitized = response
+            .replacingOccurrences(of: "```json", with: "")
+            .replacingOccurrences(of: "```", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard let json = firstJSONObject(in: sanitized),
               let data = json.data(using: .utf8) else {
             throw LLMError.invalidResponse("未提取到计划 JSON")
         }

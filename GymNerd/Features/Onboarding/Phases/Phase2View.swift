@@ -43,24 +43,47 @@ struct Phase2View: View {
     private var dietStep: some View {
         VStack(spacing: 14) {
             OptionCardGroup(options: viewModel.dietaryOptions, selections: $viewModel.selectedDietaryRestrictions)
-            TextField("其他饮食偏好 / 限制", text: $viewModel.draft.dietaryRestrictionOther.bound)
-                .textFieldStyle(.roundedBorder)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("其他饮食偏好 / 限制")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.textSecondary)
+
+                TextField("比如乳糖不耐、夜宵偏好、素食", text: $viewModel.draft.dietaryRestrictionOther.bound)
+                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.textPrimary)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onboardingInputShell()
+            }
         }
     }
 
     private var budgetStep: some View {
         VStack(spacing: 20) {
-            TextField("输入每日预算（元/天）", value: $viewModel.draft.dailyBudget.bound, format: .number)
-                .keyboardType(.decimalPad)
-                .textFieldStyle(.roundedBorder)
-                .font(.title3)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("每日预算")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.textSecondary)
+
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("¥")
+                        .font(.system(size: 24, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.brandPrimary)
+
+                    TextField("输入每日预算（元/天）", value: $viewModel.draft.dailyBudget.bound, format: .number)
+                        .keyboardType(.decimalPad)
+                        .font(.system(size: 30, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.textPrimary)
+                }
+                .onboardingInputShell()
+            }
 
             Button("不限制") {
                 viewModel.draft.dailyBudget = nil
                 viewModel.advance()
             }
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 15, weight: .semibold, design: .rounded))
+            .foregroundStyle(Color.textSecondary)
         }
     }
 }

@@ -132,6 +132,7 @@ struct ProgressView: View {
             }
             .background(Color.backgroundSecondary.ignoresSafeArea())
             .navigationTitle("进度")
+            .toolbarTitleDisplayMode(.inline)
             .task {
                 guard isBootstrapping else { return }
                 try? await Task.sleep(for: .milliseconds(220))

@@ -10,97 +10,67 @@ struct ChatView: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: .spacingMD) {
-                if let nudge = viewModel.nudges.first {
-                    NudgeCardView(nudge: nudge) {
-                        Task {
-                            await viewModel.apply(
-                                action: nudge.primaryActionBehavior,
-                                modelContext: modelContext,
-                                router: appContainer.llmRouter,
-                                appContainer: appContainer
-                            )
-                        }
-                    }
-                }
+            ZStack(alignment: .bottom) {
+                chatBackground
 
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(spacing: .spacingLG) {
-                            if viewModel.bubbles.isEmpty {
-                                WelcomeMenuView(items: viewModel.quickActions) { action in
-                                    Task {
-                                        await viewModel.apply(
-                                            action: action.behavior,
-                                            modelContext: modelContext,
-                                            router: appContainer.llmRouter,
-                                            appContainer: appContainer
+                VStack(spacing: .spacingMD) {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(spacing: .spacingLG) {
+                                if viewModel.bubbles.isEmpty {
+                                    WelcomeMenuView(items: viewModel.quickActions) { action in
+                                        Task {
+                                            await viewModel.apply(
+                                                action: action.behavior,
+                                                modelContext: modelContext,
+                                                router: appContainer.llmRouter,
+                                                appContainer: appContainer
+                                            )
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                } else {
+                                    ForEach(viewModel.bubbles) { bubble in
+                                        messageBubble(bubble)
+                                            .id(bubble.id)
+                                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                                    }
+
+                                    ForEach(viewModel.actionCards) { card in
+                                        ActionCardView(
+                                            card: card,
+                                            onUndo: { viewModel.undo(card: card, modelContext: modelContext) },
+                                            onEdit: { viewModel.edit(card: card) }
                                         )
                                     }
                                 }
-                            } else {
-                                ForEach(viewModel.bubbles) { bubble in
-                                    HStack(alignment: .bottom, spacing: .spacingSM) {
-                                        if bubble.role == .assistant {
-                                            avatarBubble
-                                            Group {
-                                                if bubble.text.isEmpty && viewModel.isSending {
-                                                    GNLoadingDots()
-                                                        .padding(.horizontal, .spacingLG)
-                                                        .padding(.vertical, .spacingMD)
-                                                } else {
-                                                    Text(bubble.text)
-                                                        .padding(.horizontal, .spacingLG)
-                                                        .padding(.vertical, .spacingMD)
-                                                }
-                                            }
-                                            .background(Color.backgroundPrimary.opacity(0.96))
-                                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                                            .overlay(
-                                                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                                                    .strokeBorder(Color.white.opacity(0.72), lineWidth: 1)
-                                            )
-                                            .shadow(color: .black.opacity(0.04), radius: 10, x: 0, y: 4)
-                                            Spacer(minLength: 28)
-                                        } else {
-                                            Spacer(minLength: 28)
-                                            Text(bubble.text)
-                                                .padding(.horizontal, .spacingLG)
-                                                .padding(.vertical, .spacingMD)
-                                                .foregroundStyle(.white)
-                                                .background(
-                                                    LinearGradient(
-                                                        colors: [Color.brandPrimary, Color.brandAccent],
-                                                        startPoint: .topLeading,
-                                                        endPoint: .bottomTrailing
-                                                    )
-                                                )
-                                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                                        }
-                                    }
-                                    .id(bubble.id)
-                                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                                }
 
-                                ForEach(viewModel.actionCards) { card in
-                                    ActionCardView(
-                                        card: card,
-                                        onUndo: { viewModel.undo(card: card, modelContext: modelContext) },
-                                        onEdit: { viewModel.edit(card: card) }
-                                    )
-                                }
+                                Color.clear.frame(height: 180).id("bottom")
                             }
-
-                            Color.clear.frame(height: 1).id("bottom")
+                            .padding(.horizontal, .spacingLG)
+                            .padding(.top, .spacingSM)
                         }
-                        .padding(.horizontal, .spacingLG)
-                        .padding(.top, .spacingSM)
+                        .onChange(of: viewModel.bubbles.count) {
+                            withAnimation(.snappy(duration: 0.28)) { proxy.scrollTo("bottom") }
+                        }
                     }
-                    .onChange(of: viewModel.bubbles.count) {
-                        withAnimation(.snappy(duration: 0.28)) { proxy.scrollTo("bottom") }
-                    }
-                }
 
+                    composerDock
+                }
+                .safeAreaPadding(.top, .spacingSM)
+            }
+            .navigationTitle("对话")
+            .toolbarTitleDisplayMode(.inline)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .task {
+                await viewModel.refresh(modelContext: modelContext)
+            }
+        }
+    }
+
+    private var composerDock: some View {
+        VStack(spacing: 12) {
+            if viewModel.bubbles.isEmpty == false {
                 QuickActionBarView(actions: viewModel.quickActions) { action in
                     Task {
                         await viewModel.apply(
@@ -112,67 +82,234 @@ struct ChatView: View {
                     }
                 }
                 .padding(.horizontal, .spacingLG)
-
-                HStack(spacing: .spacingSM) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        TextField("例如：我中午吃了鸡胸肉沙拉", text: $viewModel.inputText, axis: .vertical)
-                            .focused($isInputFocused)
-                            .textFieldStyle(.plain)
-                            .lineLimit(1...4)
-
-                        Text(isInputFocused ? "支持自然语言记录饮食、训练、体重和饮水" : "说一句就能记下来")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Color.textSecondary)
-                    }
-
-                    Button {
-                        Task {
-                            await viewModel.send(
-                                modelContext: modelContext,
-                                router: appContainer.llmRouter,
-                                appContainer: appContainer
-                            )
-                        }
-                    } label: {
-                        Image(systemName: "paperplane.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 46, height: 46)
-                            .background(
-                                LinearGradient(
-                                    colors: [Color.brandPrimary, Color.brandAccent],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                            .clipShape(Circle())
-                    }
-                    .disabled(viewModel.isSending)
-                    .opacity(viewModel.isSending ? 0.55 : 1)
-                }
-                .padding(.horizontal, .spacingLG)
-                .padding(.vertical, .spacingMD)
-                .background(.ultraThinMaterial)
-                .clipShape(RoundedRectangle(cornerRadius: .radiusXL, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: .radiusXL, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.75), lineWidth: 1)
-                )
-                .padding(.horizontal, .spacingLG)
-                .padding(.bottom, .spacingLG)
             }
+
+            VStack(alignment: .leading, spacing: 14) {
+                TextField(viewModel.bubbles.isEmpty ? "有问题尽管问 GymNerd AI" : "继续聊，或直接记录今天的饮食和训练", text: $viewModel.inputText, axis: .vertical)
+                    .focused($isInputFocused)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...5)
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundStyle(Color.textPrimary)
+
+                HStack(spacing: 10) {
+                    inputPill(systemImage: "bubble.left.and.bubble.right", title: "对话")
+                    inputPill(systemImage: "sparkles", title: "AI 记录")
+                    Spacer()
+                    circleAction(symbol: "plus")
+                    sendButton
+                }
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 18)
+            .background(
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .fill(.ultraThinMaterial)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
+            )
+            .shadow(color: Color.black.opacity(0.06), radius: 20, x: 0, y: 10)
+            .overlay(alignment: .bottomLeading) {
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.68, green: 0.95, blue: 0.82, opacity: 0.22),
+                                Color(red: 0.69, green: 0.86, blue: 0.99, opacity: 0.18),
+                                Color(red: 0.98, green: 0.94, blue: 0.70, opacity: 0.16),
+                                Color.clear
+                            ],
+                            startPoint: .bottomLeading,
+                            endPoint: .topTrailing
+                        )
+                    )
+                    .blendMode(.plusLighter)
+            }
+            .padding(.horizontal, .spacingLG)
+            .padding(.bottom, .spacingLG)
+        }
+    }
+
+    private var sendButton: some View {
+        Button {
+            Task {
+                await viewModel.send(
+                    modelContext: modelContext,
+                    router: appContainer.llmRouter,
+                    appContainer: appContainer
+                )
+            }
+        } label: {
+            Group {
+                if viewModel.isSending {
+                    SwiftUI.ProgressView()
+                        .tint(.white)
+                } else {
+                    Image(systemName: "arrow.up")
+                        .font(.system(size: 17, weight: .bold))
+                }
+            }
+            .foregroundStyle(.white)
+            .frame(width: 46, height: 46)
             .background(
                 LinearGradient(
-                    colors: [Color.brandLight.opacity(0.75), Color.backgroundSecondary, Color.backgroundPrimary],
+                    colors: [Color.brandPrimary, Color.brandAccent],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )
-                .ignoresSafeArea()
             )
-            .navigationTitle("对话")
-            .task {
-                await viewModel.refresh(modelContext: modelContext)
+            .clipShape(Circle())
+            .shadow(color: Color.brandPrimary.opacity(0.3), radius: 10, x: 0, y: 5)
+        }
+        .disabled(viewModel.isSending)
+        .opacity(viewModel.isSending ? 0.55 : 1)
+    }
+
+    private func inputPill(systemImage: String, title: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .semibold))
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+        }
+        .foregroundStyle(Color.textPrimary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(Color.backgroundPrimary.opacity(0.86))
+        .clipShape(Capsule())
+        .overlay(
+            Capsule()
+                .strokeBorder(Color.white.opacity(0.78), lineWidth: 1)
+        )
+    }
+
+    private func circleAction(symbol: String) -> some View {
+        Button {} label: {
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Color.textPrimary)
+                .frame(width: 42, height: 42)
+                .background(Color.backgroundPrimary.opacity(0.86))
+                .clipShape(Circle())
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.white.opacity(0.8), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func messageBubble(_ bubble: ChatViewModel.Bubble) -> some View {
+        HStack(alignment: .bottom, spacing: .spacingSM) {
+            if bubble.role == .assistant {
+                avatarBubble
+
+                Group {
+                    if bubble.text.isEmpty && viewModel.isSending {
+                        GNLoadingDots()
+                            .padding(.horizontal, .spacingLG)
+                            .padding(.vertical, .spacingMD)
+                    } else {
+                        Text(bubble.text)
+                            .padding(.horizontal, .spacingLG)
+                            .padding(.vertical, .spacingMD)
+                    }
+                }
+                .background(Color.backgroundPrimary.opacity(0.94))
+                .clipShape(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 22,
+                        bottomLeadingRadius: 10,
+                        bottomTrailingRadius: 22,
+                        topTrailingRadius: 22,
+                        style: .continuous
+                    )
+                )
+                .overlay(
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 22,
+                        bottomLeadingRadius: 10,
+                        bottomTrailingRadius: 22,
+                        topTrailingRadius: 22,
+                        style: .continuous
+                    )
+                    .strokeBorder(Color.white.opacity(0.8), lineWidth: 1)
+                )
+                .shadow(color: .black.opacity(0.04), radius: 10, x: 0, y: 4)
+
+                Spacer(minLength: 28)
+            } else {
+                Spacer(minLength: 28)
+
+                Text(bubble.text)
+                    .padding(.horizontal, .spacingLG)
+                    .padding(.vertical, .spacingMD)
+                    .foregroundStyle(.white)
+                    .background(
+                        LinearGradient(
+                            colors: [Color.brandPrimary, Color.brandAccent],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                    .clipShape(
+                        UnevenRoundedRectangle(
+                            topLeadingRadius: 22,
+                            bottomLeadingRadius: 22,
+                            bottomTrailingRadius: 10,
+                            topTrailingRadius: 22,
+                            style: .continuous
+                        )
+                    )
+                    .shadow(color: Color.brandPrimary.opacity(0.18), radius: 10, x: 0, y: 5)
             }
+        }
+    }
+
+    private var chatBackground: some View {
+        ZStack {
+            LinearGradient(
+                colors: [Color.brandLight.opacity(0.42), Color.backgroundSecondary, Color.backgroundPrimary],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
+
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color(red: 0.70, green: 0.95, blue: 0.83, opacity: 0.42),
+                            Color(red: 0.73, green: 0.89, blue: 0.99, opacity: 0.30),
+                            Color(red: 0.99, green: 0.95, blue: 0.70, opacity: 0.24),
+                            Color.clear
+                        ],
+                        center: .center,
+                        startRadius: 18,
+                        endRadius: 250
+                    )
+                )
+                .frame(width: 420, height: 420)
+                .blur(radius: 24)
+                .offset(y: 220)
+
+            Circle()
+                .fill(
+                    RadialGradient(
+                        colors: [
+                            Color(red: 0.81, green: 0.95, blue: 0.82, opacity: 0.22),
+                            Color.clear
+                        ],
+                        center: .center,
+                        startRadius: 4,
+                        endRadius: 180
+                    )
+                )
+                .frame(width: 260, height: 260)
+                .blur(radius: 18)
+                .offset(x: -90, y: 120)
         }
     }
 

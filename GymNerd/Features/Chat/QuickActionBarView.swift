@@ -16,7 +16,7 @@ struct QuickActionBarView: View {
                             Image(systemName: action.systemImage)
                                 .font(.system(size: 12, weight: .semibold))
                                 .frame(width: 24, height: 24)
-                                .background(Color.white.opacity(0.75))
+                                .background(Color.white.opacity(0.82))
                                 .clipShape(Circle())
                             Text(action.label)
                                 .font(.system(size: 14, weight: .medium))
@@ -24,12 +24,13 @@ struct QuickActionBarView: View {
                         .foregroundStyle(Color.textPrimary)
                         .padding(.horizontal, .spacingMD)
                         .padding(.vertical, .spacingSM)
-                        .background(Color.backgroundPrimary.opacity(0.9))
+                        .background(Color.backgroundPrimary.opacity(0.76))
                         .clipShape(Capsule())
                         .overlay(
                             Capsule()
-                                .strokeBorder(Color.white.opacity(0.65), lineWidth: 1)
+                                .strokeBorder(Color.white.opacity(0.8), lineWidth: 1)
                         )
+                        .shadow(color: Color.brandPrimary.opacity(0.07), radius: 10, x: 0, y: 5)
                     }
                     .buttonStyle(.plain)
                 }

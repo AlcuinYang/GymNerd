@@ -65,32 +65,49 @@ struct Phase3View: View {
 
     private var injuryStep: some View {
         VStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("伤病或限制")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.textSecondary)
+
             TextEditor(text: $viewModel.draft.injuriesOrLimitations.bound)
-                .frame(height: 180)
-                .padding(12)
-                .background(.white)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 180)
+                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .foregroundStyle(Color.textPrimary)
+                    .onboardingInputShell()
+            }
 
             Button("没有") {
                 viewModel.draft.injuriesOrLimitations = nil
                 viewModel.advance()
             }
-            .font(.system(size: 15, weight: .medium))
-            .foregroundStyle(.secondary)
+            .font(.system(size: 15, weight: .semibold, design: .rounded))
+            .foregroundStyle(Color.textSecondary)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .background(Color.backgroundPrimary.opacity(0.96))
+            .clipShape(Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.84), lineWidth: 1)
+            )
         }
     }
 
     private func stepperRow(title: String, value: Binding<Int>, range: ClosedRange<Int>? = nil, values: [Int]? = nil, suffix: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title)
-                .font(.headline)
+                .font(.system(size: 17, weight: .bold, design: .rounded))
                 .foregroundStyle(Color.brandPrimary)
 
             HStack {
                 Button { adjust(value, delta: -1, range: range, values: values) } label: {
                     Image(systemName: "minus")
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.brandPrimary)
                         .frame(width: 44, height: 44)
-                        .background(Color.brandLight)
+                        .background(Color.brandLight.opacity(0.95))
                         .clipShape(Circle())
                 }
 
@@ -104,15 +121,22 @@ struct Phase3View: View {
 
                 Button { adjust(value, delta: 1, range: range, values: values) } label: {
                     Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.brandPrimary)
                         .frame(width: 44, height: 44)
-                        .background(Color.brandLight)
+                        .background(Color.brandLight.opacity(0.95))
                         .clipShape(Circle())
                 }
             }
         }
-        .padding(20)
-        .background(.white)
-        .clipShape(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
+        .padding(22)
+        .background(Color.backgroundPrimary.opacity(0.96))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.84), lineWidth: 1)
+        )
+        .shadow(color: Color.brandPrimary.opacity(0.07), radius: 16, x: 0, y: 6)
     }
 
     private func adjust(_ value: Binding<Int>, delta: Int, range: ClosedRange<Int>?, values: [Int]?) {

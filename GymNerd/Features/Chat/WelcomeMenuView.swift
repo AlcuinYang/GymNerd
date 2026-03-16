@@ -8,16 +8,7 @@ struct WelcomeMenuView: View {
     private let columns = [GridItem(.flexible()), GridItem(.flexible())]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: .spacingLG) {
-            VStack(alignment: .leading, spacing: .spacingSM) {
-                Text("开始今天的记录")
-                    .font(.system(size: 26, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color.textPrimary)
-                Text("说一句自然语言也可以，下面这些入口适合快速开始。")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Color.textSecondary)
-            }
-
+        VStack(spacing: 20) {
             LazyVGrid(columns: columns, spacing: .spacingLG) {
                 ForEach(items.prefix(4)) { item in
                     Button {
@@ -27,7 +18,7 @@ struct WelcomeMenuView: View {
                             VStack(alignment: .leading, spacing: .spacingSM) {
                                 ZStack {
                                     Circle()
-                                        .fill(Color.brandLight)
+                                        .fill(Color.brandLight.opacity(0.95))
                                     Image(systemName: item.systemImage)
                                         .font(.system(size: 18, weight: .semibold))
                                         .foregroundStyle(Color.brandPrimary)
@@ -37,16 +28,21 @@ struct WelcomeMenuView: View {
                                 Text(item.label)
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(Color.textPrimary)
-                                Text("一键预填消息")
+                                Text("一键发起对话")
                                     .font(.system(size: 12, weight: .medium))
                                     .foregroundStyle(Color.textSecondary)
                             }
-                            .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
+                            .frame(maxWidth: .infinity, minHeight: 118, alignment: .leading)
                         }
                     }
                     .buttonStyle(.plain)
                 }
             }
+
+            Text("你也可以直接在下面输入一句自然语言。")
+                .font(.footnote)
+                .foregroundStyle(Color.textSecondary)
         }
+        .frame(maxWidth: .infinity)
     }
 }

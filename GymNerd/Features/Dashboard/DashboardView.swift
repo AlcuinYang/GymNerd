@@ -145,48 +145,48 @@ struct DashboardView: View {
     }
 
     private var calorieHeroCard: some View {
-        GNCard {
-            VStack(alignment: .leading, spacing: .spacingLG) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: .spacingSM) {
-                        HStack(spacing: .spacingSM) {
-                            GNChip(title: "今日总览", tint: Color.white.opacity(0.18), foreground: .white)
-                            Text(progressSummary)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Color.white.opacity(0.84))
-                        }
-                        Text("今日热量")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Color.white.opacity(0.76))
-                        Text("\(Int(todayCalories))")
-                            .font(.system(size: 40, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                        Text("/ \(dailyCalorieGoal) kcal")
-                            .foregroundStyle(Color.white.opacity(0.74))
+        VStack(alignment: .leading, spacing: .spacingLG) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: .spacingSM) {
+                    HStack(spacing: .spacingSM) {
+                        GNChip(title: "今日总览", tint: Color.white.opacity(0.18), foreground: .white)
+                        Text(progressSummary)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.white.opacity(0.84))
                     }
-                    Spacer()
-                    NavigationLink {
-                        MealLogView()
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(Color.brandPrimary)
-                            .frame(width: 40, height: 40)
-                            .background(.white)
-                            .clipShape(Circle())
-                    }
-                    .buttonStyle(.plain)
+                    Text("今日热量")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.76))
+                    Text("\(Int(todayCalories))")
+                        .font(.system(size: 40, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text("/ \(dailyCalorieGoal) kcal")
+                        .foregroundStyle(Color.white.opacity(0.74))
                 }
-
-                GNProgressBar(value: dailyCalorieGoal == 0 ? 0 : todayCalories / Double(dailyCalorieGoal))
-
-                HStack(spacing: .spacingMD) {
-                    macroColumn(title: "蛋白质", value: todayProtein, goal: proteinGoal, unit: "g")
-                    macroColumn(title: "碳水", value: todayCarbs, goal: carbGoal, unit: "g")
-                    macroColumn(title: "脂肪", value: todayFat, goal: fatGoal, unit: "g")
+                Spacer()
+                NavigationLink {
+                    MealLogView()
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Color.brandPrimary)
+                        .frame(width: 40, height: 40)
+                        .background(.white)
+                        .clipShape(Circle())
                 }
+                .buttonStyle(.plain)
+            }
+
+            GNProgressBar(value: dailyCalorieGoal == 0 ? 0 : todayCalories / Double(dailyCalorieGoal))
+
+            HStack(spacing: .spacingMD) {
+                macroColumn(title: "蛋白质", value: todayProtein, goal: proteinGoal, unit: "g")
+                macroColumn(title: "碳水", value: todayCarbs, goal: carbGoal, unit: "g")
+                macroColumn(title: "脂肪", value: todayFat, goal: fatGoal, unit: "g")
             }
         }
+        .padding(.spacingLG)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: .radiusMD, style: .continuous)
                 .fill(
@@ -201,6 +201,7 @@ struct DashboardView: View {
             RoundedRectangle(cornerRadius: .radiusMD, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
         )
+        .shadow(color: Color.brandPrimary.opacity(0.25), radius: 16, x: 0, y: 8)
     }
 
     private func macroColumn(title: String, value: Double, goal: Double, unit: String) -> some View {

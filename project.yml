@@ -12,11 +12,15 @@ targets:
       - path: GymNerd
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.gymnerd.app
+        PRODUCT_BUNDLE_IDENTIFIER: com.alcuin.gymnerd
         PRODUCT_NAME: GymNerd
         SWIFT_VERSION: 5.9
+        CODE_SIGN_ENTITLEMENTS: GymNerd/GymNerd.entitlements
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: N7PZMK2XN5
+        INFOPLIST_KEY_NSHealthShareUsageDescription: GymNerd 会读取你的体重、睡眠、心率和活动数据，用于生成更贴近你状态的训练与饮食建议。
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: GymNerd 会在你记录饮食、饮水和训练时同步写入 Apple 健康，保持数据一致。
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -33,8 +37,9 @@ targets:
       - target: GymNerd
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.gymnerd.app.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.alcuin.gymnerd.tests
         PRODUCT_NAME: GymNerdTests
         SWIFT_VERSION: 5.9
         CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: N7PZMK2XN5
         GENERATE_INFOPLIST_FILE: YES

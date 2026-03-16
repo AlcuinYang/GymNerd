@@ -32,6 +32,13 @@ final class UserProfile {
     var hydrationReminderIntervalMin: Int
     var hydrationReminderStartHour: Int
     var hydrationReminderEndHour: Int
+    var healthKitConnected: Bool?
+    var lastHealthSyncAt: Date?
+    var averageSleepHours7d: Double?
+    var restingHeartRateBpm: Double?
+    var averageSteps7d: Double?
+    var averageActiveCalories7d: Double?
+    var workoutCount14d: Int?
     var createdAt: Date
     var updatedAt: Date
 
@@ -79,6 +86,13 @@ final class UserProfile {
         hydrationReminderIntervalMin: Int = 60,
         hydrationReminderStartHour: Int = 8,
         hydrationReminderEndHour: Int = 22,
+        healthKitConnected: Bool? = nil,
+        lastHealthSyncAt: Date? = nil,
+        averageSleepHours7d: Double? = nil,
+        restingHeartRateBpm: Double? = nil,
+        averageSteps7d: Double? = nil,
+        averageActiveCalories7d: Double? = nil,
+        workoutCount14d: Int? = nil,
         createdAt: Date = .now,
         updatedAt: Date = .now
     ) {
@@ -110,6 +124,13 @@ final class UserProfile {
         self.hydrationReminderIntervalMin = hydrationReminderIntervalMin
         self.hydrationReminderStartHour = hydrationReminderStartHour
         self.hydrationReminderEndHour = hydrationReminderEndHour
+        self.healthKitConnected = healthKitConnected
+        self.lastHealthSyncAt = lastHealthSyncAt
+        self.averageSleepHours7d = averageSleepHours7d
+        self.restingHeartRateBpm = restingHeartRateBpm
+        self.averageSteps7d = averageSteps7d
+        self.averageActiveCalories7d = averageActiveCalories7d
+        self.workoutCount14d = workoutCount14d
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }

@@ -73,17 +73,22 @@ private struct OptionCard: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Text(emoji)
-                .font(.system(size: 28))
+            ZStack {
+                Circle()
+                    .fill(isSelected ? Color.brandLight.opacity(0.96) : Color.backgroundSecondary.opacity(0.92))
+                Text(emoji)
+                    .font(.system(size: 24))
+            }
+            .frame(width: 52, height: 52)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(label)
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .font(.system(size: 19, weight: .bold, design: .rounded))
                     .foregroundStyle(Color.brandPrimary)
                 if let subtitle, subtitle.isEmpty == false {
                     Text(subtitle)
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .foregroundStyle(Color.textSecondary)
                 }
             }
 
@@ -112,24 +117,24 @@ private struct OptionCard: View {
             }
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .background(isSelected ? Color.brandLight : Color.backgroundPrimary)
+        .padding(.vertical, 18)
+        .background(isSelected ? Color.brandLight.opacity(0.92) : Color.backgroundPrimary.opacity(0.96))
         .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius)
-                .stroke(isSelected ? Color.brandPrimary : Color.white.opacity(0.82), lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(isSelected ? Color.brandPrimary.opacity(0.34) : Color.white.opacity(0.84), lineWidth: isSelected ? 1.4 : 1)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius)
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: isSelected ? [Color.white.opacity(0.08), .clear] : [.clear, .clear],
+                        colors: isSelected ? [Color.white.opacity(0.16), .clear] : [Color.white.opacity(0.12), .clear],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
                 )
         )
-        .clipShape(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
-        .shadow(color: Color.brandPrimary.opacity(0.08), radius: 14, x: 0, y: 5)
-        .scaleEffect(isSelected ? 0.98 : 1)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .shadow(color: Color.brandPrimary.opacity(isSelected ? 0.1 : 0.05), radius: isSelected ? 18 : 12, x: 0, y: 6)
+        .scaleEffect(isSelected ? 0.985 : 1)
     }
 }
