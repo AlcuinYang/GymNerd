@@ -32,6 +32,12 @@ struct MealCardView: View {
                     VStack(alignment: .leading, spacing: .spacingSM) {
                         HStack(alignment: .top) {
                             VStack(alignment: .leading, spacing: .spacingXS) {
+                                HStack(spacing: .spacingSM) {
+                                    mealTypeBadge
+                                    if card.isCompleted {
+                                        GNChip(title: "已完成", tint: Color.positive.opacity(0.12), foreground: Color.positive)
+                                    }
+                                }
                                 Text("\(card.mealType.displayName) · \(effectiveTitle)")
                                     .font(.system(size: 18, weight: .semibold))
                                 if hasTemporaryReplacement {
@@ -112,9 +118,10 @@ struct MealCardView: View {
                             }
                             .textFieldStyle(.roundedBorder)
                         } else {
-                            Text("\(Int(card.targetCalories)) kcal · 蛋白质 \(Int(card.targetProteinG ?? 0))g")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Color.textPrimary)
+                            HStack(spacing: .spacingSM) {
+                                nutrientPill(title: "\(Int(card.targetCalories)) kcal")
+                                nutrientPill(title: "蛋白质 \(Int(card.targetProteinG ?? 0))g")
+                            }
                         }
 
                         if card.tags.isEmpty == false {
@@ -150,12 +157,12 @@ struct MealCardView: View {
                         tempReason = ""
                         showingTemporaryReplace = true
                     }
-                    .foregroundStyle(Color.brandPrimary)
+                    .mealActionStyle()
 
                     Button("换一个 ↻") {
                         showingAlternatives = true
                     }
-                    .foregroundStyle(Color.brandPrimary)
+                    .mealActionStyle()
                     .disabled(card.alternatives.isEmpty)
 
                     Spacer()
@@ -165,7 +172,7 @@ struct MealCardView: View {
                             isExpanded.toggle()
                         }
                     }
-                    .foregroundStyle(Color.brandPrimary)
+                    .mealActionStyle(prominent: true)
                 }
                 .font(.system(size: 15, weight: .semibold))
             }
@@ -229,6 +236,36 @@ struct MealCardView: View {
         return card.mealDescription
     }
 
+    private var mealTypeBadge: some View {
+        ZStack {
+            Circle()
+                .fill(Color.brandLight)
+            Image(systemName: mealIcon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.brandPrimary)
+        }
+        .frame(width: 28, height: 28)
+    }
+
+    private var mealIcon: String {
+        switch card.mealType {
+        case .breakfast: "sunrise.fill"
+        case .lunch: "sun.max.fill"
+        case .dinner: "moon.stars.fill"
+        case .snack: "leaf.fill"
+        }
+    }
+
+    private func nutrientPill(title: String) -> some View {
+        Text(title)
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Color.brandPrimary)
+            .padding(.horizontal, .spacingMD)
+            .padding(.vertical, .spacingSM)
+            .background(Color.brandLight)
+            .clipShape(Capsule())
+    }
+
     private func applyAlternative(_ alternative: CardAlternative) {
         card.title = alternative.title
         card.mealDescription = alternative.reason
@@ -255,5 +292,16 @@ struct MealCardView: View {
         card.temporaryReplacementReason = ""
         card.temporaryReplacementDate = nil
         try? modelContext.save()
+    }
+}
+
+private extension View {
+    func mealActionStyle(prominent: Bool = false) -> some View {
+        self
+            .foregroundStyle(prominent ? .white : Color.brandPrimary)
+            .padding(.horizontal, .spacingMD)
+            .padding(.vertical, .spacingSM)
+            .background(prominent ? Color.brandPrimary : Color.brandLight)
+            .clipShape(Capsule())
     }
 }

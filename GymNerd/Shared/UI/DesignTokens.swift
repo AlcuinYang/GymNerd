@@ -2,14 +2,14 @@ import SwiftUI
 
 extension Color {
     // 背景层
-    static let backgroundPrimary = Color(hex: "#FFFFFF")
-    static let backgroundSecondary = Color(hex: "#F2F2F7")
-    static let backgroundTertiary = Color(hex: "#E5E5EA")
+    static let backgroundPrimary = Color(hex: "#FBFDFB")
+    static let backgroundSecondary = Color(hex: "#F2F8F3")
+    static let backgroundTertiary = Color(hex: "#E2EEE4")
 
     // 品牌色
-    static let brandPrimary = Color(hex: "#1B2C4E")
-    static let brandLight = Color(hex: "#EEF1F8")
-    static let brandAccent = Color(hex: "#3F5E92")
+    static let brandPrimary = Color(hex: "#5B8970")
+    static let brandLight = Color(hex: "#E7F3EA")
+    static let brandAccent = Color(hex: "#91B7A0")
 
     // 功能色（与 iOS 系统色保持一致）
     static let positive = Color(hex: "#34C759")
@@ -18,12 +18,12 @@ extension Color {
     static let info = Color(hex: "#007AFF")
 
     // 文字层
-    static let textPrimary = Color(hex: "#1A1A1A")
-    static let textSecondary = Color(hex: "#6C6C70")
-    static let textTertiary = Color(hex: "#AEAEB2")
+    static let textPrimary = Color(hex: "#24352B")
+    static let textSecondary = Color(hex: "#6F8274")
+    static let textTertiary = Color(hex: "#A6B3A9")
 
     // 分割线
-    static let divider = Color(red: 60/255, green: 60/255, blue: 67/255).opacity(0.12)
+    static let divider = Color(hex: "#AFC8B7").opacity(0.22)
 }
 
 extension CGFloat {

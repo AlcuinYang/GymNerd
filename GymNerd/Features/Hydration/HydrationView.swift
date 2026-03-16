@@ -16,6 +16,14 @@ struct HydrationView: View {
                 VStack(spacing: .spacingLG) {
                     GNCard {
                         VStack(spacing: .spacingLG) {
+                            HStack {
+                                GNChip(title: "今日补水", tint: Color.brandLight, foreground: Color.brandPrimary)
+                                Spacer()
+                                Text(progressLabel)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Color.textSecondary)
+                            }
+
                             ZStack {
                                 Circle()
                                     .stroke(Color.backgroundSecondary, lineWidth: 16)
@@ -138,7 +146,7 @@ struct HydrationView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, .spacingMD)
         .background(Color.brandLight)
-        .clipShape(RoundedRectangle(cornerRadius: .radiusLG, style: .continuous))
+        .clipShape(Capsule())
     }
 
     private func addWater(_ amount: Int) {
@@ -161,5 +169,14 @@ struct HydrationView: View {
 
     private func formattedHour(_ hour: Int) -> String {
         String(format: "%02d", hour)
+    }
+
+    private var progressLabel: String {
+        switch progress {
+        case ..<0.4: "进度偏低"
+        case ..<0.85: "进行中"
+        case ...1.05: "接近目标"
+        default: "已达成"
+        }
     }
 }

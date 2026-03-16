@@ -10,7 +10,12 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            AppTheme.onboardingBackground.ignoresSafeArea()
+            LinearGradient(
+                colors: [Color.brandLight.opacity(0.75), AppTheme.onboardingBackground, Color.backgroundPrimary],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
 
             VStack(spacing: 0) {
                 progressBar
@@ -170,9 +175,13 @@ func onboardingInfoCard(title: String, detail: String) -> some View {
             .foregroundStyle(.secondary)
     }
     .padding(20)
-    .background(.white)
+    .background(Color.backgroundPrimary)
     .clipShape(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
-    .shadow(color: .black.opacity(0.05), radius: 8, x: 0, y: 2)
+    .overlay(
+        RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
+    )
+    .shadow(color: Color.brandPrimary.opacity(0.08), radius: 14, x: 0, y: 5)
 }
 
 extension View {
@@ -187,7 +196,7 @@ extension View {
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(Color.brandPrimary.opacity(0.12), lineWidth: 0.5)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 0.5)
             }
     }
 }

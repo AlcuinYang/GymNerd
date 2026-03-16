@@ -37,9 +37,13 @@ struct Phase0View: View {
                     }
                     .textFieldStyle(.roundedBorder)
                     .padding(20)
-                    .background(.white)
+                    .background(Color.backgroundPrimary)
                     .clipShape(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
-                    .shadow(color: .black.opacity(0.05), radius: 8, x: 0, y: 2)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
+                    )
+                    .shadow(color: Color.brandPrimary.opacity(0.08), radius: 14, x: 0, y: 5)
                 } else if viewModel.connectionMode == .vip {
                     onboardingInfoCard(
                         title: "内置体验模式",

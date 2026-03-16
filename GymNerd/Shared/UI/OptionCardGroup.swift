@@ -113,13 +113,23 @@ private struct OptionCard: View {
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 16)
-        .background(isSelected ? Color.brandLight : .white)
+        .background(isSelected ? Color.brandLight : Color.backgroundPrimary)
         .overlay(
             RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius)
-                .stroke(isSelected ? Color.brandPrimary : .clear, lineWidth: 1.5)
+                .stroke(isSelected ? Color.brandPrimary : Color.white.opacity(0.82), lineWidth: 1.5)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius)
+                .fill(
+                    LinearGradient(
+                        colors: isSelected ? [Color.white.opacity(0.08), .clear] : [.clear, .clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
         )
         .clipShape(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))
-        .shadow(color: .black.opacity(0.05), radius: 8, x: 0, y: 2)
+        .shadow(color: Color.brandPrimary.opacity(0.08), radius: 14, x: 0, y: 5)
         .scaleEffect(isSelected ? 0.98 : 1)
     }
 }

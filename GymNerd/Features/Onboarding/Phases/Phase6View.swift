@@ -26,8 +26,12 @@ struct Phase6View: View {
                     Text(viewModel.phase6StreamedText.isEmpty ? "整理你的目标、习惯和训练偏好…" : viewModel.phase6StreamedText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(20)
-                        .background(.white.opacity(0.9))
+                        .background(Color.backgroundPrimary.opacity(0.95))
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
+                        )
                 }
 
                 if let error = viewModel.phase6Error {

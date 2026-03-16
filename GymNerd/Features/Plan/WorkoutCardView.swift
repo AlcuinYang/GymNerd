@@ -27,6 +27,12 @@ struct WorkoutCardView: View {
                     }
 
                     VStack(alignment: .leading, spacing: .spacingSM) {
+                        HStack(spacing: .spacingSM) {
+                            workoutTypeBadge
+                            if card.isCompleted {
+                                GNChip(title: "已完成", tint: Color.positive.opacity(0.12), foreground: Color.positive)
+                            }
+                        }
                         Text(card.isRestDay ? "休息日" : card.sessionTitle)
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundStyle(card.isRestDay ? Color.textSecondary : Color.textPrimary)
@@ -116,10 +122,12 @@ struct WorkoutCardView: View {
                     }
 
                     if card.tags.isEmpty == false {
-                        HStack(spacing: .spacingSM) {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: .spacingSM) {
                             ForEach(card.tags, id: \.self) { tag in
                                 GNChip(title: tag)
                             }
+                        }
                         }
                     }
 
@@ -129,12 +137,12 @@ struct WorkoutCardView: View {
                             tempWorkoutDuration = "\(card.plannedDurationMin)"
                             showingTemporaryReplace = true
                         }
-                        .foregroundStyle(Color.brandPrimary)
+                        .workoutActionStyle()
 
                         Button("换一个 ↻") {
                             showingAlternatives = true
                         }
-                        .foregroundStyle(Color.brandPrimary)
+                        .workoutActionStyle()
                         .disabled(card.alternatives.isEmpty)
 
                         Spacer()
@@ -148,7 +156,7 @@ struct WorkoutCardView: View {
                                 .padding(.horizontal, .spacingLG)
                                 .padding(.vertical, .spacingMD)
                                 .background(Color.brandPrimary)
-                                .clipShape(RoundedRectangle(cornerRadius: .radiusLG, style: .continuous))
+                                .clipShape(Capsule())
                         }
                         .buttonStyle(.plain)
                     }
@@ -216,6 +224,17 @@ struct WorkoutCardView: View {
         }
     }
 
+    private var workoutTypeBadge: some View {
+        ZStack {
+            Circle()
+                .fill(card.isRestDay ? Color.backgroundSecondary : Color.brandLight)
+            Image(systemName: card.isRestDay ? "figure.walk.motion" : "dumbbell.fill")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(card.isRestDay ? Color.textSecondary : Color.brandPrimary)
+        }
+        .frame(width: 28, height: 28)
+    }
+
     private func regenerateAlternatives() {
         let duration = max(card.plannedDurationMin, 30)
         card.alternatives = [
@@ -236,5 +255,16 @@ struct WorkoutCardView: View {
             ])
         ]
         try? modelContext.save()
+    }
+}
+
+private extension View {
+    func workoutActionStyle() -> some View {
+        self
+            .foregroundStyle(Color.brandPrimary)
+            .padding(.horizontal, .spacingMD)
+            .padding(.vertical, .spacingSM)
+            .background(Color.brandLight)
+            .clipShape(Capsule())
     }
 }

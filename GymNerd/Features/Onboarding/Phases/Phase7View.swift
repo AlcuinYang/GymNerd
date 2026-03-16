@@ -23,8 +23,12 @@ struct Phase7View: View {
                         Spacer()
                     }
                     .padding(18)
-                    .background(.white)
+                    .background(Color.backgroundPrimary)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
+                    )
                 }
             }
         } footer: {
