@@ -1,0 +1,240 @@
+// GymNerd · Plan · 训练卡片
+import SwiftUI
+import SwiftData
+
+struct WorkoutCardView: View {
+    @Environment(\.modelContext) private var modelContext
+    let card: WorkoutCard
+    var editingEnabled = false
+    var onDelete: (() -> Void)? = nil
+    @State private var showingWorkoutLog = false
+    @State private var isExpanded = false
+    @State private var isInlineEditing = false
+    @State private var showingAlternatives = false
+    @State private var showingDeleteAlert = false
+    @State private var showingTemporaryReplace = false
+    @State private var tempWorkoutName = ""
+    @State private var tempWorkoutDuration = "45"
+
+    var body: some View {
+        GNCard {
+            VStack(alignment: .leading, spacing: .spacingMD) {
+                HStack(alignment: .top, spacing: .spacingMD) {
+                    if editingEnabled {
+                        Image(systemName: "line.3.horizontal")
+                            .foregroundStyle(Color.textSecondary)
+                            .padding(.top, 4)
+                    }
+
+                    VStack(alignment: .leading, spacing: .spacingSM) {
+                        Text(card.isRestDay ? "休息日" : card.sessionTitle)
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(card.isRestDay ? Color.textSecondary : Color.textPrimary)
+                        Text(card.isRestDay ? "休息日 · 注意恢复" : "预计 \(card.plannedDurationMin) 分钟")
+                            .foregroundStyle(Color.textSecondary)
+                    }
+                    Spacer()
+                    if card.isRestDay == false {
+                        Menu {
+                            Button("内联编辑") {
+                                isInlineEditing.toggle()
+                            }
+                            if onDelete != nil {
+                                Button("删除", role: .destructive) {
+                                    showingDeleteAlert = true
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(Color.textSecondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button {
+                        card.isCompleted.toggle()
+                        try? modelContext.save()
+                    } label: {
+                        Image(systemName: card.isCompleted ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(card.isCompleted ? Color.positive : Color.textSecondary)
+                            .font(.system(size: 22))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if card.isRestDay {
+                    GNChip(title: "恢复优先", tint: Color.backgroundSecondary, foreground: Color.textSecondary)
+                    if card.notes.isEmpty == false {
+                        Text(card.notes)
+                            .foregroundStyle(Color.textSecondary)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: .spacingXS) {
+                        let visibleExercises = card.exercises.prefix(isExpanded ? card.exercises.count : 3)
+                        ForEach(Array(visibleExercises.enumerated()), id: \.offset) { index, exercise in
+                            if isInlineEditing {
+                                HStack {
+                                    TextField("动作", text: Binding(
+                                        get: { card.exercises[index].name },
+                                        set: {
+                                            card.exercises[index].name = $0
+                                            try? modelContext.save()
+                                        }
+                                    ))
+                                    TextField("组数", value: Binding(
+                                        get: { card.exercises[index].sets },
+                                        set: {
+                                            card.exercises[index].sets = $0
+                                            try? modelContext.save()
+                                        }
+                                    ), format: .number)
+                                    .frame(width: 60)
+                                    TextField("次数", text: Binding(
+                                        get: { card.exercises[index].reps },
+                                        set: {
+                                            card.exercises[index].reps = $0
+                                            try? modelContext.save()
+                                        }
+                                    ))
+                                    .frame(width: 70)
+                                }
+                                .textFieldStyle(.roundedBorder)
+                            } else {
+                                Text("• \(exercise.name) \(exercise.sets)组 × \(exercise.reps)")
+                                    .foregroundStyle(Color.textPrimary)
+                            }
+                        }
+                        if card.exercises.count > 3 {
+                            Button(isExpanded ? "收起" : "展开全部 \(card.exercises.count) 个动作") {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                    isExpanded.toggle()
+                                }
+                            }
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Color.brandPrimary)
+                        }
+                    }
+
+                    if card.tags.isEmpty == false {
+                        HStack(spacing: .spacingSM) {
+                            ForEach(card.tags, id: \.self) { tag in
+                                GNChip(title: tag)
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Button("临时替换") {
+                            tempWorkoutName = ""
+                            tempWorkoutDuration = "\(card.plannedDurationMin)"
+                            showingTemporaryReplace = true
+                        }
+                        .foregroundStyle(Color.brandPrimary)
+
+                        Button("换一个 ↻") {
+                            showingAlternatives = true
+                        }
+                        .foregroundStyle(Color.brandPrimary)
+                        .disabled(card.alternatives.isEmpty)
+
+                        Spacer()
+
+                        Button {
+                            showingWorkoutLog = true
+                        } label: {
+                            Text("开始训练")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, .spacingLG)
+                                .padding(.vertical, .spacingMD)
+                                .background(Color.brandPrimary)
+                                .clipShape(RoundedRectangle(cornerRadius: .radiusLG, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+        .contentShape(Rectangle())
+        .onLongPressGesture {
+            guard card.isRestDay == false else { return }
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                isInlineEditing.toggle()
+            }
+        }
+        .sheet(isPresented: $showingWorkoutLog) {
+            WorkoutLogView(prefilledCard: card)
+        }
+        .sheet(isPresented: $showingAlternatives) {
+            CardAlternativesSheet(
+                alternatives: card.alternatives,
+                onRegenerate: regenerateAlternatives,
+                onSelect: { alternative in
+                    card.sessionTitle = alternative.title
+                    card.notes = alternative.reason
+                    if let exercises = alternative.exercises {
+                        card.exercises = exercises
+                    }
+                    try? modelContext.save()
+                }
+            )
+        }
+        .alert("删除这张训练卡？", isPresented: $showingDeleteAlert) {
+            Button("取消", role: .cancel) {}
+            Button("删除", role: .destructive) {
+                onDelete?()
+            }
+        }
+        .alert("临时替换训练", isPresented: $showingTemporaryReplace) {
+            TextField("实际完成内容", text: $tempWorkoutName)
+            TextField("时长（分钟）", text: $tempWorkoutDuration)
+            Button("取消", role: .cancel) {}
+            Button("写入记录") {
+                let log = WorkoutLog(
+                    date: .now,
+                    workoutType: card.workoutType,
+                    durationMin: Int(tempWorkoutDuration) ?? card.plannedDurationMin,
+                    exercises: [ExerciseRecord(name: tempWorkoutName.isEmpty ? "临时替换训练" : tempWorkoutName, sets: [])],
+                    notes: "来自计划临时替换：\(card.sessionTitle)",
+                    source: .manual
+                )
+                modelContext.insert(log)
+                card.isCompleted = true
+                try? modelContext.save()
+            }
+        } message: {
+            Text("这会写入 WorkoutLog，但不会改动原始 WorkoutCard。")
+        }
+        .swipeActions(edge: .trailing) {
+            if onDelete != nil {
+                Button(role: .destructive) {
+                    showingDeleteAlert = true
+                } label: {
+                    Label("删除", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private func regenerateAlternatives() {
+        let duration = max(card.plannedDurationMin, 30)
+        card.alternatives = [
+            CardAlternative(title: "器械循环训练", reason: "降低动作学习成本，更容易按时完成", targetCalories: nil, exercises: [
+                ExerciseTemplate(name: "腿举", sets: 4, reps: "10"),
+                ExerciseTemplate(name: "坐姿推胸", sets: 4, reps: "10"),
+                ExerciseTemplate(name: "高位下拉", sets: 3, reps: "12")
+            ]),
+            CardAlternative(title: "哑铃快节奏版本", reason: "适合时间紧张，压缩到 \(duration - 10) 分钟", targetCalories: nil, exercises: [
+                ExerciseTemplate(name: "哑铃深蹲", sets: 4, reps: "10"),
+                ExerciseTemplate(name: "哑铃卧推", sets: 4, reps: "10"),
+                ExerciseTemplate(name: "单臂划船", sets: 3, reps: "12")
+            ]),
+            CardAlternative(title: "徒手替代版", reason: "没有器械时也能完成当天训练刺激", targetCalories: nil, exercises: [
+                ExerciseTemplate(name: "俯卧撑", sets: 4, reps: "12"),
+                ExerciseTemplate(name: "弓步蹲", sets: 4, reps: "12"),
+                ExerciseTemplate(name: "平板支撑", sets: 3, reps: "45秒")
+            ])
+        ]
+        try? modelContext.save()
+    }
+}

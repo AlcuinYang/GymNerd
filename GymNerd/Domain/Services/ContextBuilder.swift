@@ -1,0 +1,84 @@
+// GymNerd · Domain · Agent 上下文构建器
+import Foundation
+import SwiftData
+
+struct ContextBuilder {
+    private let completenessService = ProfileCompletenessService()
+
+    @MainActor
+    func buildContext(modelContext: ModelContext) async -> AgentContext {
+        let profile = try? modelContext.fetch(FetchDescriptor<UserProfile>()).first
+        let meals = (try? modelContext.fetch(FetchDescriptor<MealLog>())) ?? []
+        let workouts = (try? modelContext.fetch(FetchDescriptor<WorkoutLog>())) ?? []
+        let hydration = (try? modelContext.fetch(FetchDescriptor<HydrationLog>())) ?? []
+        let plans = (try? modelContext.fetch(FetchDescriptor<Plan>(sortBy: [SortDescriptor(\.generatedAt, order: .reverse)]))) ?? []
+        let now = Date.now
+        let calendar = Calendar.current
+
+        let todayMeals = meals.filter { calendar.isDateInToday($0.date) }
+        let todayWorkouts = workouts.filter { calendar.isDateInToday($0.date) }
+        let todayWater = hydration.filter { calendar.isDateInToday($0.date) }.reduce(0) { $0 + $1.amountMl }
+        let caloriesTarget = inferredCaloriesTarget(profile: profile)
+        let summary = TodaySummary(
+            totalCalories: todayMeals.reduce(0) { $0 + ($1.totalCalories ?? 0) },
+            caloriesTarget: caloriesTarget,
+            proteinG: todayMeals.reduce(0) { $0 + ($1.proteinG ?? 0) },
+            workoutCompleted: todayWorkouts.isEmpty == false,
+            waterMl: todayWater,
+            waterTargetMl: profile?.dailyWaterGoalMl ?? 2000
+        )
+        let activePlan = plans.first(where: \.isActive)
+        let base = AgentContext(
+            modelContext: modelContext,
+            userProfile: profile,
+            todaySummary: summary,
+            activePlan: activePlan,
+            currentDate: now,
+            pendingNudges: [],
+            profileGaps: completenessService.missingFields(profile: profile)
+        )
+        let nudges = NudgeEngine().evaluate(context: base, currentHour: calendar.component(.hour, from: now))
+        return AgentContext(
+            modelContext: modelContext,
+            userProfile: profile,
+            todaySummary: summary,
+            activePlan: activePlan,
+            currentDate: now,
+            pendingNudges: nudges,
+            profileGaps: completenessService.missingFields(profile: profile)
+        )
+    }
+
+    func buildSystemPromptInjection(_ context: AgentContext) -> String {
+        var sections = [
+            "今天是 \(Weekday(date: context.currentDate).chineseLabel)",
+            "今日热量：\(Int(context.todaySummary.totalCalories)) / \(Int(context.todaySummary.caloriesTarget)) kcal",
+            "今日蛋白质：\(Int(context.todaySummary.proteinG)) g",
+            "今日饮水：\(context.todaySummary.waterMl) / \(context.todaySummary.waterTargetMl) ml",
+            "今日训练：\(context.todaySummary.workoutCompleted ? "已完成" : "未完成")"
+        ]
+
+        if let profile = context.userProfile {
+            sections.append("用户目标：\(profile.primaryGoal.rawValue)")
+        }
+
+        if context.pendingNudges.isEmpty == false {
+            sections.append("用户刚刚触发的引导：\(context.pendingNudges.map(\.title).joined(separator: "；"))")
+        }
+
+        if context.profileGaps.isEmpty == false {
+            sections.append("待补全字段：\(context.profileGaps.map(\.displayName).joined(separator: "、"))")
+        }
+
+        return sections.joined(separator: "\n")
+    }
+
+    private func inferredCaloriesTarget(profile: UserProfile?) -> Double {
+        switch profile?.primaryGoal {
+        case .some(.loseWeight): 1800
+        case .some(.gainMuscle): 2400
+        case .some(.recomposition): 2100
+        default: 2000
+        }
+    }
+}
