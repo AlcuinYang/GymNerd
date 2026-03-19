@@ -14,6 +14,7 @@ struct DashboardView: View {
     @State private var dailyTip: String?
     @State private var isLoadingTip = false
     @State private var isBootstrapping = true
+    @State private var lastNightVitals: LastNightVitals?
 
     private let calendar = Calendar.current
 
@@ -44,6 +45,8 @@ struct DashboardView: View {
                                 hydrationCard
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+
+                            lastNightVitalsSection
 
                             GNCard {
                                 VStack(alignment: .leading, spacing: .spacingMD) {
@@ -110,6 +113,10 @@ struct DashboardView: View {
                     isBootstrapping = false
                 }
                 await loadDailyTipIfNeeded()
+                let hkService = HealthKitService()
+                if hkService.isAvailable {
+                    lastNightVitals = await hkService.fetchLastNightVitals()
+                }
             }
             .refreshable {
                 await loadDailyTipIfNeeded(force: true)
@@ -347,6 +354,63 @@ struct DashboardView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+
+    private var lastNightVitalsSection: some View {
+        VStack(alignment: .leading, spacing: .spacingMD) {
+            Text("昨晚生命体征")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Color.textPrimary)
+
+            HStack(spacing: .spacingSM) {
+                vitalSubCard(
+                    icon: "bed.double.fill",
+                    iconColor: Color(red: 0.40, green: 0.60, blue: 0.90),
+                    title: "睡眠时长",
+                    value: {
+                        guard let h = lastNightVitals?.sleepHours else { return "--" }
+                        let hours = Int(h)
+                        let minutes = Int((h - Double(hours)) * 60)
+                        return minutes > 0 ? "\(hours)h \(minutes)m" : "\(hours)h"
+                    }()
+                )
+                vitalSubCard(
+                    icon: "heart.fill",
+                    iconColor: Color(red: 0.90, green: 0.35, blue: 0.45),
+                    title: "睡眠心率",
+                    value: lastNightVitals?.sleepHeartRateBpm.map { "\(Int($0)) bpm" } ?? "--"
+                )
+                vitalSubCard(
+                    icon: "thermometer.medium",
+                    iconColor: Color(red: 0.35, green: 0.70, blue: 0.95),
+                    title: "腕温偏差",
+                    value: lastNightVitals?.wristTempOffset.map { String(format: "%+.1f°C", $0) } ?? "--"
+                )
+            }
+        }
+    }
+
+    private func vitalSubCard(icon: String, iconColor: Color, title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: .spacingSM) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(iconColor)
+            Spacer(minLength: 0)
+            Text(value)
+                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .foregroundStyle(value == "--" ? Color.textTertiary : Color.textPrimary)
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Color.textSecondary)
+        }
+        .padding(.spacingMD)
+        .frame(maxWidth: .infinity, minHeight: 100, alignment: .leading)
+        .background(Color.backgroundPrimary.opacity(0.9))
+        .clipShape(RoundedRectangle(cornerRadius: .radiusMD, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: .radiusMD, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.6), lineWidth: 1)
+        )
     }
 
     private func dashboardEmptyState(_ text: String) -> some View {

@@ -93,9 +93,20 @@ final class OpenAICompatibleProvider: LLMProvider {
         AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    NSLog("[OpenAI] ▶ streamChat model=\(model) tools=\(tools?.map(\.name) ?? []) messages=\(messages.count) stream=\(config.stream)")
                     let payload = ChatCompletionRequest(
                         model: model,
-                        messages: messages.map { .init(role: $0.role.rawValue, content: [.text(.init(text: $0.content))], toolCallID: $0.toolCallId, name: $0.toolName) },
+                        messages: messages.map { msg in
+                            ChatRequestMessage(
+                                role: msg.role.rawValue,
+                                content: msg.toolCalls == nil ? [.text(.init(text: msg.content))] : [],
+                                toolCallID: msg.toolCallId,
+                                name: msg.toolName,
+                                toolCalls: msg.toolCalls?.map {
+                                    ChatRequestToolCall(id: $0.id, name: $0.name, arguments: $0.arguments)
+                                }
+                            )
+                        },
                         temperature: fixedTemperature ?? config.temperature,
                         maxTokens: config.maxTokens,
                         stream: config.stream,
@@ -103,15 +114,22 @@ final class OpenAICompatibleProvider: LLMProvider {
                     )
 
                     let request = try makeRequest(path: "chat/completions", body: payload)
+                    NSLog("[OpenAI] → POST \(request.url?.absoluteString ?? "nil")")
                     let (bytes, response) = try await urlSession.bytes(for: request)
+                    if let http = response as? HTTPURLResponse {
+                        NSLog("[OpenAI] ← HTTP \(http.statusCode)")
+                    }
                     // 流式接口 400 时需要先读 body 才能获得错误详情
                     if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
                         var errorBody = ""
                         for try await line in bytes.lines { errorBody += line }
+                        NSLog("[OpenAI] ❌ error body: \(errorBody.prefix(300))")
                         try validateResponse(response, data: errorBody.data(using: .utf8))
                     }
 
                     var toolState: [String: ToolAccumulator] = [:]
+                    // index → real id 映射：OpenAI SSE 规范中 id 只在首个 chunk 出现
+                    var indexToId: [Int: String] = [:]
 
                     for try await line in bytes.lines {
                         guard line.hasPrefix("data: ") else { continue }
@@ -136,7 +154,11 @@ final class OpenAICompatibleProvider: LLMProvider {
 
                         guard let toolCalls = choice.delta.toolCalls else { continue }
                         for toolCall in toolCalls {
-                            let id = toolCall.id ?? toolCall.index.description
+                            // 首个 chunk 带真实 id，后续 chunk id=nil，用 index 反查
+                            if let realId = toolCall.id {
+                                indexToId[toolCall.index] = realId
+                            }
+                            let id = indexToId[toolCall.index] ?? toolCall.index.description
                             let delta = toolCall.function?.arguments ?? ""
                             let name = toolCall.function?.name
 
@@ -252,20 +274,33 @@ private struct ChatRequestMessage: Encodable {
     let content: [ContentPart]
     let toolCallID: String?
     let name: String?
+    let toolCalls: [ChatRequestToolCall]?
+
+    init(role: String, content: [ContentPart], toolCallID: String? = nil, name: String? = nil, toolCalls: [ChatRequestToolCall]? = nil) {
+        self.role = role
+        self.content = content
+        self.toolCallID = toolCallID
+        self.name = name
+        self.toolCalls = toolCalls
+    }
 
     enum CodingKeys: String, CodingKey {
         case role
         case content
         case toolCallID = "tool_call_id"
         case name
+        case toolCalls = "tool_calls"
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(role, forKey: .role)
-        // 纯文本消息使用字符串格式，兼容不支持数组 content 的 provider（DeepSeek / Kimi 等）
-        // 多模态消息（含图片）才使用数组格式
-        if content.count == 1, case .text(let t) = content[0] {
+        if let toolCalls, toolCalls.isEmpty == false {
+            // assistant tool_calls 消息：content 为 null，附带 tool_calls 数组
+            try container.encodeNil(forKey: .content)
+            try container.encode(toolCalls, forKey: .toolCalls)
+        } else if content.count == 1, case .text(let t) = content[0] {
+            // 纯文本消息使用字符串格式，兼容 DeepSeek / Kimi 等不支持数组 content 的 provider
             try container.encode(t.text, forKey: .content)
         } else {
             try container.encode(content, forKey: .content)
@@ -273,6 +308,22 @@ private struct ChatRequestMessage: Encodable {
         try container.encodeIfPresent(toolCallID, forKey: .toolCallID)
         try container.encodeIfPresent(name, forKey: .name)
     }
+}
+
+private struct ChatRequestToolCall: Encodable {
+    let id: String
+    let type: String = "function"
+    let function: ChatRequestToolCallFunction
+
+    init(id: String, name: String, arguments: String) {
+        self.id = id
+        self.function = ChatRequestToolCallFunction(name: name, arguments: arguments)
+    }
+}
+
+private struct ChatRequestToolCallFunction: Encodable {
+    let name: String
+    let arguments: String
 }
 
 private enum ContentPart: Encodable {

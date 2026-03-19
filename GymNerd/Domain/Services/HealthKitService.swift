@@ -5,6 +5,12 @@ import SwiftData
 import HealthKit
 #endif
 
+struct LastNightVitals {
+    var sleepHours: Double?
+    var sleepHeartRateBpm: Double?
+    var wristTempOffset: Double?   // appleSleepingWristTemperature 偏差值（°C）
+}
+
 struct HealthSyncSnapshot {
     var birthDate: Date?
     var gender: Gender?
@@ -59,6 +65,9 @@ final class HealthKitService {
             HKObjectType.quantityType(forIdentifier: .stepCount),
             HKObjectType.quantityType(forIdentifier: .activeEnergyBurned),
             HKObjectType.quantityType(forIdentifier: .restingHeartRate),
+            HKObjectType.quantityType(forIdentifier: .heartRate),
+            HKObjectType.quantityType(forIdentifier: .appleSleepingWristTemperature),
+            HKObjectType.quantityType(forIdentifier: .respiratoryRate),
             HKObjectType.categoryType(forIdentifier: .sleepAnalysis),
             HKObjectType.workoutType()
         ].compactMap { $0 })
@@ -236,6 +245,33 @@ final class HealthKitService {
 #endif
     }
 
+    /// 获取昨晚生命体征，容错：任何字段缺失时返回 nil，不抛错
+    func fetchLastNightVitals() async -> LastNightVitals {
+#if canImport(HealthKit)
+        guard HKHealthStore.isHealthDataAvailable() else { return LastNightVitals() }
+
+        let calendar = Calendar.current
+        let todayStart = calendar.startOfDay(for: .now)
+        guard let yesterday = calendar.date(byAdding: .day, value: -1, to: todayStart),
+              let sleepWindowStart = calendar.date(byAdding: .hour, value: 20, to: yesterday),
+              let sleepWindowEnd = calendar.date(byAdding: .hour, value: 10, to: todayStart) else {
+            return LastNightVitals()
+        }
+
+        async let sleepHours = (try? fetchSleepHours(for: yesterday)) ?? nil
+        async let sleepHR = (try? fetchAverageHeartRate(from: sleepWindowStart, to: sleepWindowEnd)) ?? nil
+        async let wristTemp = (try? fetchLatestQuantitySince(identifier: .appleSleepingWristTemperature, since: sleepWindowStart, unit: .degreeCelsius())) ?? nil
+
+        return await LastNightVitals(
+            sleepHours: sleepHours,
+            sleepHeartRateBpm: sleepHR,
+            wristTempOffset: wristTemp
+        )
+#else
+        return LastNightVitals()
+#endif
+    }
+
     func startWorkoutObserver(onWorkoutEnd: @escaping () -> Void) {
 #if canImport(HealthKit)
         let type = HKObjectType.workoutType()
@@ -252,6 +288,41 @@ final class HealthKitService {
 
 #if canImport(HealthKit)
 private extension HealthKitService {
+    func fetchAverageHeartRate(from start: Date, to end: Date) async throws -> Double? {
+        guard let type = HKQuantityType.quantityType(forIdentifier: .heartRate) else { return nil }
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double?, Error>) in
+            let query = HKStatisticsQuery(
+                quantityType: type,
+                quantitySamplePredicate: predicate,
+                options: .discreteAverage
+            ) { _, statistics, error in
+                if let error { continuation.resume(throwing: error); return }
+                let unit = HKUnit.count().unitDivided(by: .minute())
+                continuation.resume(returning: statistics?.averageQuantity()?.doubleValue(for: unit))
+            }
+            healthStore.execute(query)
+        }
+    }
+
+    func fetchLatestQuantitySince(identifier: HKQuantityTypeIdentifier, since: Date, unit: HKUnit) async throws -> Double? {
+        guard let type = HKQuantityType.quantityType(forIdentifier: identifier) else { return nil }
+        let predicate = HKQuery.predicateForSamples(withStart: since, end: .now)
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double?, Error>) in
+            let query = HKSampleQuery(
+                sampleType: type,
+                predicate: predicate,
+                limit: 1,
+                sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]
+            ) { _, samples, error in
+                if let error { continuation.resume(throwing: error); return }
+                let sample = (samples as? [HKQuantitySample])?.first
+                continuation.resume(returning: sample?.quantity.doubleValue(for: unit))
+            }
+            healthStore.execute(query)
+        }
+    }
+
     func fetchBirthDate() async throws -> Date? {
         do {
             let components = try healthStore.dateOfBirthComponents()

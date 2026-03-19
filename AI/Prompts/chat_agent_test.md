@@ -476,3 +476,72 @@ ACTION_END-->
 | 上下文连贯 | 多轮对话中不重复询问已知信息 |
 | 回复简洁性 | 操作确认不超过3句话，不堆砌赞美词 |
 | 无数据编造 | 数据查询必须通过工具，不在没有 tool result 时编造数字 |
+
+---
+
+## 七、API 实测结果（2026-03-19，Kimi kimi-k2-0905-preview）
+
+> Claude Code 通过 curl 直接测试 Moonshot API，所有项目因 Key 失效而阻塞。
+
+### 状态图例
+- ✅ 通过
+- ❌ 失败
+- ⚠️ 代码疑似 Bug（静态分析，需有效 Key 后在 App 复现）
+- 🔒 需要 App 运行环境
+
+| ID | 测试项 | 输入 | 预期 | 实际结果 | 状态 |
+|----|--------|------|------|---------|------|
+| T1 | API Key 有效性 | `GET /v1/models` | HTTP 200 + 模型列表 | 返回模型列表（含 kimi-k2-turbo-preview） | ✅ |
+| T2 | 基础 Chat（非流式） | `"你好，回复两个字"` | 非空中文字符串 | `'你好'` | ✅ |
+| T3 | 流式 Chat（SSE） | `"用两句话介绍减脂"` stream=true | 若干 `data:` 行 + `[DONE]` | SSE 格式正确，`[DONE]` 正常 | ✅ |
+| T4 | Tool Call（非流式） | `"我今天跑步45分钟"` | `log_workout, durationMin=45` | `{"workoutType":"cardio","durationMin":45}` | ✅ |
+| T5 | 流式 Tool Call delta ID | 同 T4，stream=true | 所有 chunk id 一致 | 第一个 chunk id="log_workout:0"，后续 id=null → **Bug 确认** | ❌ Bug |
+| T6 | 普通对话 | `"今天怎么减脂"` | AI 给出建议 | 需 App | 🔒 |
+| T7 | log_meal | `"午餐吃了鸡胸肉沙拉"` | 工具调用 + 确认卡片 | 需 App（受 T5 bug 影响，参数可能为空） | 🔒 |
+| T8 | log_workout | `"刚跑步45分钟"` | `workoutType=cardio, durationMin=45` | 需 App（受 T5 bug 影响） | 🔒 |
+| T9 | log_water | `"喝了一杯水"` | `amountMl=250` | 需 App（受 T5 bug 影响） | 🔒 |
+| T10 | log_body_metric | `"体重71.5kg"` | `weightKg=71.5` | 需 App（受 T5 bug 影响） | 🔒 |
+| T11 | get_today_summary | `"今天进度怎么样"` | 热量/蛋白质/饮水数据 | 需 App | 🔒 |
+| T12 | get_active_plan | `"今天有什么计划"` | 今日饮食+训练计划 | 需 App | 🔒 |
+| T13 | generate_plan | `"帮我重新生成计划"` | 触发 PlanGenerationService | 需 App | 🔒 |
+| T14 | Onboarding Phase 0 | `"hi"` maxTokens=12 | 收到任意回复 | 待 App 验证（Key 已有效） | 🔒 |
+| T15 | Onboarding Phase 4 | 对话式补充信息 | `<!--PROFILE_UPDATE:...-->` | 需 App | 🔒 |
+| T16 | Onboarding Phase 6 | 用户档案 JSON | 7天计划 JSON | 需 App | 🔒 |
+| T17 | 文字营养分析 | `"两个鸡蛋+牛奶+全麦面包"` | `{foods:[...], totalCalories:...}` | totalCalories:350, foods:['鸡蛋','牛奶','全麦面包'] | ✅ |
+| T18 | 关键词降级-饮水 | `"喝了一杯水"` 无 LLM | `log_water(amountMl=250)` | 需 App | 🔒 |
+| T19 | 关键词降级-训练 | `"跑步30分钟"` 无 LLM | `log_workout(cardio, 30min)` | 需 App | 🔒 |
+
+> 注：测试 model 实际使用 `kimi-k2-turbo-preview`（`kimi-k2-0905-preview` 服务端过载）
+
+---
+
+### 根本原因（已解决）
+
+~~Kimi API Key 已失效~~ → Key 已更新，T1-T4、T17 全部通过。
+
+**当前唯一阻断性 Bug：T5 流式 Tool Call 参数丢失（见下方 Bug #1）。**
+
+---
+
+### 静态分析发现的 Bug（与 Key 无关）
+
+#### Bug #1 — 流式 Tool Call 参数丢失（⚠️ 高优先级）
+
+**文件：** `GymNerd/AI/Providers/OpenAICompatibleProvider.swift` 约 L144
+
+**问题：** OpenAI SSE 规范中，tool_call 的 `id` 字段只在第一个 chunk 出现，后续 chunk 只有 `index`。代码用 `toolCall.id ?? toolCall.index.description` 做 key，导致：
+- 第一个 chunk：`id="call_abc"` → 存入 `toolState["call_abc"]`
+- 后续 chunk：`id=nil, index=0` → key 变成 `"0"` → `toolState["0"]` 不存在 → argument delta 丢进 `bufferedArguments["0"]` 永不取出
+
+**后果：** 工具被调用但所有参数为空 `{}`，工具执行失败或用默认值。
+
+**复现：** 有效 Key 后，在 App 中说 "帮我记录午餐：鸡胸肉沙拉400卡"，观察 Xcode console 里 `[ChatAgent/native] tool result` 是否显示正确参数。
+
+**修复建议：** 在 `OpenAICompatibleProvider` 里维护 `index → realId` 映射表：
+```swift
+// 第一个 chunk（id 非 nil）时：
+indexToId[toolCall.index] = id
+
+// 后续 chunk（id 为 nil）时：
+let resolvedId = toolCall.id ?? indexToId[toolCall.index] ?? toolCall.index.description
+```

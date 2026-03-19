@@ -126,6 +126,7 @@ struct ChatView: View {
                         )
                     )
                     .blendMode(.plusLighter)
+                    .allowsHitTesting(false)
             }
             .padding(.horizontal, .spacingLG)
             .padding(.bottom, .spacingLG)

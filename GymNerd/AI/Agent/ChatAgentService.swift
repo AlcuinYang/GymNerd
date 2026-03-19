@@ -41,6 +41,10 @@ struct ChatAgentService {
             Task {
                 do {
                     if let router, router.primaryProvider != nil {
+                        let providerName = router.primaryProvider?.name ?? "unknown"
+                        let supportsTools = router.primaryProvider?.supportsToolUse == true
+                        NSLog("[ChatAgent] ▶ send — provider=\(providerName) supportsToolUse=\(supportsTools) historyCount=\(history.count)")
+                        NSLog("[ChatAgent] userMessage: \(userMessage.prefix(120))")
                         try await runAgentLoop(
                             userMessage: userMessage,
                             history: history,
@@ -49,6 +53,7 @@ struct ChatAgentService {
                             continuation: continuation
                         )
                     } else {
+                        NSLog("[ChatAgent] ⚠️ no primaryProvider — falling back to keyword route")
                         let lowered = userMessage.lowercased()
                         let result = try await route(userMessage: userMessage, lowered: lowered, context: context)
                         if let card = result.userFacingCard {
@@ -59,6 +64,7 @@ struct ChatAgentService {
                     continuation.yield(.done)
                     continuation.finish()
                 } catch {
+                    NSLog("[ChatAgent] ❌ error: \(error)")
                     continuation.finish(throwing: error)
                 }
             }
@@ -73,6 +79,7 @@ struct ChatAgentService {
         continuation: AsyncThrowingStream<ChatAgentEvent, Error>.Continuation
     ) async throws {
         if router.primaryProvider?.supportsToolUse == true {
+            NSLog("[ChatAgent] → runNativeToolLoop")
             try await runNativeToolLoop(
                 userMessage: userMessage,
                 history: history,
@@ -81,6 +88,7 @@ struct ChatAgentService {
                 continuation: continuation
             )
         } else {
+            NSLog("[ChatAgent] → runJSONFallbackLoop (provider does not support native tools)")
             try await runJSONFallbackLoop(
                 userMessage: userMessage,
                 history: history,
@@ -99,8 +107,10 @@ struct ChatAgentService {
         continuation: AsyncThrowingStream<ChatAgentEvent, Error>.Continuation
     ) async throws {
         var messages = buildMessages(userMessage: userMessage, history: history, context: context)
+        print("[ChatAgent/native] sending \(messages.count) messages to chatWithTools")
 
-        for _ in 0..<maxIterations {
+        for iteration in 0..<maxIterations {
+            print("[ChatAgent/native] iteration \(iteration + 1)/\(maxIterations)")
             var assistantText = ""
             var toolCalls: [String: ToolCallAccumulator] = [:]
             var bufferedArguments: [String: String] = [:]
@@ -115,6 +125,7 @@ struct ChatAgentService {
                     assistantText += text
                     continuation.yield(.textDelta(text))
                 case .toolCall(let id, let name, let arguments):
+                    print("[ChatAgent/native] toolCall id=\(id) name=\(name) args=\(arguments.prefix(80))")
                     toolCalls[id] = ToolCallAccumulator(
                         id: id,
                         name: name,
@@ -128,17 +139,22 @@ struct ChatAgentService {
                         bufferedArguments[id, default: ""] += delta
                     }
                 case .done:
+                    print("[ChatAgent/native] stream done — assistantText.count=\(assistantText.count) toolCalls.count=\(toolCalls.count)")
                     break
                 }
             }
 
-            if assistantText.isEmpty == false {
-                messages.append(.init(role: .assistant, content: assistantText))
-            }
-
             let resolvedCalls = toolCalls.values.filter { $0.name.isEmpty == false }
+
+            // 把 assistant 消息（含 tool_calls）追加到历史，否则下一轮请求报 tool_call_id not found
+            let toolCallInfos: [ChatMessage.ToolCallInfo]? = resolvedCalls.isEmpty ? nil : resolvedCalls.map {
+                ChatMessage.ToolCallInfo(id: $0.id, name: $0.name, arguments: $0.arguments)
+            }
+            messages.append(.init(role: .assistant, content: assistantText, toolCalls: toolCallInfos))
+
             if resolvedCalls.isEmpty {
                 if assistantText.isEmpty {
+                    print("[ChatAgent/native] ⚠️ no text and no tool calls — returning fallback")
                     continuation.yield(.textDelta("我暂时没拿到有效回复。"))
                 }
                 return
@@ -146,11 +162,18 @@ struct ChatAgentService {
 
             for toolCall in resolvedCalls {
                 let arguments = parseArguments(toolCall.arguments)
-                let result = try await executor.execute(named: toolCall.name, arguments: arguments, context: context)
-                if let card = result.userFacingCard {
-                    continuation.yield(.actionCard(card))
+                print("[ChatAgent/native] executing tool \(toolCall.name) args=\(arguments)")
+                do {
+                    let result = try await executor.execute(named: toolCall.name, arguments: arguments, context: context)
+                    print("[ChatAgent/native] tool result: \(result.content.prefix(120))")
+                    if let card = result.userFacingCard {
+                        continuation.yield(.actionCard(card))
+                    }
+                    messages.append(.init(role: .tool, content: result.content, toolCallId: toolCall.id, toolName: toolCall.name))
+                } catch {
+                    print("[ChatAgent/native] ❌ tool execution error: \(error)")
+                    throw error
                 }
-                messages.append(.init(role: .tool, content: result.content, toolCallId: toolCall.id, toolName: toolCall.name))
             }
         }
 

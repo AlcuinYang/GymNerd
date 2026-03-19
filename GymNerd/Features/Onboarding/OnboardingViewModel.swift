@@ -160,8 +160,8 @@ final class OnboardingViewModel: ObservableObject {
             "你的生日是？",
             "你的身高是？",
             "你现在的体重是？",
-            shouldAskTargetWeight ? "你的目标体重是？" : "这一步可以跳过",
-            shouldAskTargetDate ? "希望什么时候达成？" : "这一步可以跳过"
+            "你的目标体重是？" ,
+            "希望什么时候达成？"
         ][currentSubStep]
     }
 

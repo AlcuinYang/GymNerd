@@ -23,7 +23,7 @@ extension ProviderConfig {
                 name: "Kimi",
                 baseURL: URL(string: "https://api.moonshot.cn/v1")!,
                 apiKey: "",
-                model: "kimi-k2-0711-preview",
+                model: "kimi-k2-turbo-preview",
                 visionModel: "moonshot-v1-vision",
                 supportsToolUse: true,
                 supportsVision: true,

@@ -9,10 +9,18 @@ struct ChatMessage: Codable, Hashable {
         case tool
     }
 
+    struct ToolCallInfo: Codable, Hashable {
+        var id: String
+        var name: String
+        var arguments: String
+    }
+
     var role: Role
     var content: String
     var toolCallId: String?
     var toolName: String?
+    /// assistant 发出的 tool_calls（需写回历史让下一轮请求找到 tool_call_id）
+    var toolCalls: [ToolCallInfo]?
 }
 
 struct ChatConfig {
