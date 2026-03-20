@@ -2,19 +2,21 @@ import SwiftUI
 
 struct Phase1View: View {
     @ObservedObject var viewModel: OnboardingViewModel
+    @FocusState private var isNicknameFocused: Bool
 
     var body: some View {
         PhasePager(
             title: viewModel.phase1Title,
             content: {
                 TabView(selection: $viewModel.currentSubStep) {
-                    goalStep.tag(0)
+                    nicknameStep.tag(0)
                     genderStep.tag(1)
                     birthDateStep.tag(2)
                     heightStep.tag(3)
                     currentWeightStep.tag(4)
-                    targetWeightStep.tag(5)
-                    targetDateStep.tag(6)
+                    goalStep.tag(5)
+                    targetWeightStep.tag(6)
+                    targetDateStep.tag(7)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
             },
@@ -22,6 +24,31 @@ struct Phase1View: View {
             forwardAction: viewModel.advance,
             canContinue: viewModel.canContinueCurrentStep
         )
+    }
+
+    private var nicknameStep: some View {
+        VStack(spacing: 0) {
+            TextField("小明、Alex…", text: Binding(
+                get: { viewModel.draft.nickname ?? "" },
+                set: { viewModel.draft.nickname = $0.isEmpty ? nil : $0 }
+            ))
+            .font(.system(size: 32, weight: .semibold, design: .rounded))
+            .multilineTextAlignment(.center)
+            .textInputAutocapitalization(.words)
+            .submitLabel(.next)
+            .onSubmit {
+                if viewModel.canContinueCurrentStep { viewModel.advance() }
+            }
+            .focused($isNicknameFocused)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 12)
+
+            Rectangle()
+                .fill(Color.brandPrimary.opacity(0.5))
+                .frame(height: 1.5)
+                .padding(.horizontal, 24)
+        }
+        .onAppear { isNicknameFocused = true }
     }
 
     private var goalStep: some View {

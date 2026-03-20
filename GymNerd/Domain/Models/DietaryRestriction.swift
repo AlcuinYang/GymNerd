@@ -2,6 +2,7 @@
 import Foundation
 
 enum DietaryRestriction: String, Codable, CaseIterable {
+    case other
     case vegetarian
     case vegan
     case halal
@@ -11,5 +12,4 @@ enum DietaryRestriction: String, Codable, CaseIterable {
     case lowSugar
     case lowSodium
     case seafoodFree
-    case other
 }

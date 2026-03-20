@@ -110,8 +110,21 @@ struct MealLogView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.interactively)
             .navigationTitle("记录饮食")
             .toolbar {
+                ToolbarItem(placement: .keyboard) {
+                    HStack {
+                        Spacer()
+                        Button("完成") {
+                            UIApplication.shared.sendAction(
+                                #selector(UIResponder.resignFirstResponder),
+                                to: nil, from: nil, for: nil
+                            )
+                        }
+                        .fontWeight(.semibold)
+                    }
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button("取消") { dismiss() }
                 }

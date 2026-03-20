@@ -75,24 +75,28 @@ final class OnboardingViewModel: ObservableObject {
     private var savedPlan: Plan?
 
     var dietaryOptions: [OptionItem<DietaryRestriction>] {
-        [
-            .init(value: .other, emoji: "🍽", label: "无限制", subtitle: "默认正常饮食"),
-            .init(value: .vegetarian, emoji: "🥗", label: "素食", subtitle: nil),
-            .init(value: .halal, emoji: "🕌", label: "清真", subtitle: nil),
-            .init(value: .lactoseFree, emoji: "🥛", label: "乳糖不耐", subtitle: nil),
-            .init(value: .lowSugar, emoji: "🥑", label: "低碳", subtitle: nil),
-            .init(value: .lowSodium, emoji: "🫒", label: "低脂", subtitle: nil)
-        ]
+        DietaryRestriction.allCases
+            .map { restriction in
+                let descriptor = dietaryOptionDescriptor(for: restriction)
+                return .init(
+                    value: restriction,
+                    emoji: descriptor.emoji,
+                    label: descriptor.label,
+                    subtitle: nil
+                )
+            }
     }
 
     var selectedDietaryRestrictions: Set<DietaryRestriction> {
         get { Set(draft.dietaryRestrictions) }
         set {
-            if newValue.contains(.other) {
-                draft.dietaryRestrictions = [.other]
+            var values = newValue
+            if values.contains(.other) {
+                values = [.other]
             } else {
-                draft.dietaryRestrictions = Array(newValue).sorted { $0.rawValue < $1.rawValue }
+                values.remove(.other)
             }
+            draft.dietaryRestrictions = Array(values).sorted { $0.rawValue < $1.rawValue }
         }
     }
 
@@ -120,13 +124,14 @@ final class OnboardingViewModel: ObservableObject {
         switch phase {
         case .phase1:
             switch currentSubStep {
-            case 0: draft.primaryGoal != nil
+            case 0: (draft.nickname ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
             case 1: draft.gender != nil
             case 2: draft.birthDate != nil
             case 3: draft.heightCm != nil
             case 4: draft.currentWeightKg != nil
-            case 5: shouldAskTargetWeight == false || draft.targetWeightKg != nil
-            case 6: shouldAskTargetDate == false || draft.targetDate != nil
+            case 5: draft.primaryGoal != nil
+            case 6: shouldAskTargetWeight == false || draft.targetWeightKg != nil
+            case 7: shouldAskTargetDate == false || draft.targetDate != nil
             default: true
             }
         case .phase2:
@@ -139,7 +144,13 @@ final class OnboardingViewModel: ObservableObject {
         case .phase3:
             switch currentSubStep {
             case 0: draft.trainingExperience != nil
-            case 1: draft.availableEquipment.isEmpty == false
+            case 1:
+                switch draft.trainingVenue {
+                case .commercial, .bodyweight:
+                    true
+                case .homeGym:
+                    draft.availableEquipment.isEmpty == false
+                }
             case 2: draft.trainingDaysPerWeek != nil && draft.sessionDurationMin != nil
             case 3: true
             default: true
@@ -154,33 +165,37 @@ final class OnboardingViewModel: ObservableObject {
     }
 
     var phase1Title: String {
-        [
-            "你最主要的健康目标是什么？",
+        let titles = [
+            "你想让我怎么称呼你？",
             "你的性别是？",
             "你的生日是？",
             "你的身高是？",
             "你现在的体重是？",
-            "你的目标体重是？" ,
+            "你最主要的健康目标是什么？",
+            "你的目标体重是？",
             "希望什么时候达成？"
-        ][currentSubStep]
+        ]
+        return titles[safe: currentSubStep] ?? titles.last ?? ""
     }
 
     var phase2Title: String {
-        [
+        let titles = [
             "你的职业 / 日常活动强度？",
             "你的烹饪能力？",
             "有哪些饮食偏好 / 限制？",
             "每天餐食预算大约是？"
-        ][currentSubStep]
+        ]
+        return titles[safe: currentSubStep] ?? titles.last ?? ""
     }
 
     var phase3Title: String {
-        [
+        let titles = [
             "你的训练经验？",
-            "你能用到哪些器材？",
+            "你目前在哪里训练？",
             "每周训练几天？每次多久？",
             "有受伤或身体限制吗？"
-        ][currentSubStep]
+        ]
+        return titles[safe: currentSubStep] ?? titles.last ?? ""
     }
 
     var planPreviewTitles: [String] {
@@ -193,13 +208,14 @@ final class OnboardingViewModel: ObservableObject {
         if self.userProfile == nil {
             self.userProfile = profile
             self.phase = profile.onboardingPhase
+            clampCurrentSubStep()
             seedDraft(from: profile)
         }
     }
 
     func totalSubSteps(for phase: OnboardingPhase) -> Int {
         switch phase {
-        case .phase1: 7
+        case .phase1: 8
         case .phase2: 4
         case .phase3: 4
         default: 1
@@ -213,18 +229,14 @@ final class OnboardingViewModel: ObservableObject {
             phase = .phase1
             currentSubStep = 0
         case .phase1, .phase2, .phase3:
-            if currentSubStep < totalSubSteps(for: phase) - 1 {
-                currentSubStep += 1
-            } else {
-                phase = nextPhase(after: phase)
-                currentSubStep = 0
-            }
+            advanceWithinCurrentPhase()
         case .phase4, .phase5, .phase6:
             phase = nextPhase(after: phase)
             currentSubStep = 0
         case .phase7:
             break
         }
+        clampCurrentSubStep()
         syncProfileState()
     }
 
@@ -243,6 +255,7 @@ final class OnboardingViewModel: ObservableObject {
             phase = previousPhase(before: phase)
             currentSubStep = 0
         }
+        clampCurrentSubStep()
         syncProfileState()
         applyDefaultValueIfNeeded()
     }
@@ -257,7 +270,7 @@ final class OnboardingViewModel: ObservableObject {
                 draft.heightCm = draft.heightCm ?? 170
             case 4:
                 draft.currentWeightKg = draft.currentWeightKg ?? 65
-            case 5 where shouldAskTargetWeight:
+            case 6 where shouldAskTargetWeight:
                 draft.targetWeightKg = draft.targetWeightKg ?? draft.currentWeightKg ?? 60
             default:
                 break
@@ -273,6 +286,45 @@ final class OnboardingViewModel: ObservableObject {
         default:
             break
         }
+    }
+
+    private func advanceWithinCurrentPhase() {
+        switch phase {
+        case .phase1:
+            switch currentSubStep {
+            case 5:  // primaryGoal → conditionally show target weight
+                if shouldAskTargetWeight {
+                    currentSubStep = 6
+                } else {
+                    draft.targetWeightKg = nil
+                    draft.targetDate = nil
+                    phase = nextPhase(after: phase)
+                    currentSubStep = 0
+                }
+            case 6:  // targetWeight → conditionally show target date
+                if shouldAskTargetDate {
+                    currentSubStep = 7
+                } else {
+                    draft.targetDate = nil
+                    phase = nextPhase(after: phase)
+                    currentSubStep = 0
+                }
+            default:
+                advanceToNextStepOrPhase()
+            }
+        default:
+            advanceToNextStepOrPhase()
+        }
+    }
+
+    private func advanceToNextStepOrPhase() {
+        if currentSubStep < totalSubSteps(for: phase) - 1 {
+            currentSubStep += 1
+        } else {
+            phase = nextPhase(after: phase)
+            currentSubStep = 0
+        }
+        clampCurrentSubStep()
     }
 
     func validateProvider() async {
@@ -377,6 +429,9 @@ final class OnboardingViewModel: ObservableObject {
 
         let healthSummary = await makeHealthSummary()
         let prompt = OnboardingPrompts.phase6PlanGenerationPrompt(draft: draft, healthKitSummary: healthSummary, freeformNotes: draft.freeformNotes)
+        print("─────────────── [PlanGen] Prompt sent to LLM ─────────────")
+        print(prompt)
+        print("──────────────────────────────────────────────────────────")
         let responseText: String
 
         if appContainer?.llmRouter.primaryProvider != nil {
@@ -385,20 +440,40 @@ final class OnboardingViewModel: ObservableObject {
             let local = makeFallbackPlan()
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            responseText = ((try? String(data: encoder.encode(local), encoding: .utf8)) ?? "") + "\n已基于问卷信息生成首周计划。"
-            phase6StreamedText = responseText
+            responseText = (try? String(data: encoder.encode(local), encoding: .utf8)) ?? ""
+            phase6StreamedText = "已根据你的问卷信息生成首周计划。"
+        }
+
+        print("─────────────── [PlanGen] LLM raw response ───────────────")
+        print(responseText.isEmpty ? "(empty — API likely returned an error)" : responseText)
+        print("──────────────────────────────────────────────────────────")
+
+        // API 返回错误（responseText 为空且 phase6Error 已设置）→ 直接展示错误，让用户重试
+        if responseText.isEmpty, phase6Error != nil {
+            print("[PlanGen] ⚠️ Aborting: API error, not falling back to template")
+            return
         }
 
         do {
             let plan = try parseGeneratedPlan(from: responseText)
+            print("[PlanGen] ✅ Parse OK — \(plan.workoutPlan.count) workout days, \(plan.mealPlan.count) meal entries")
+            #if DEBUG
+            DebugLogger.shared.log(.llmResponse(rawText: responseText, parseOk: true, parseError: nil))
+            #endif
             generatedPlan = plan
             savedPlan = try persist(plan: plan, modelContext: modelContext)
         } catch {
-            let fallback = makeFallbackPlan()
-            generatedPlan = fallback
-            savedPlan = try? persist(plan: fallback, modelContext: modelContext)
-            phase6StreamedText = phase6StreamedText.isEmpty ? "模型返回不完整，已基于问卷信息生成可用的首周计划。" : phase6StreamedText
-            phase6Error = nil
+            print("[PlanGen] ❌ Parse FAILED: \(error)")
+            #if DEBUG
+            DebugLogger.shared.log(.llmResponse(rawText: responseText, parseOk: false, parseError: error.localizedDescription))
+            #endif
+            // 仅在确实有 response 但解析失败时才降级（不覆盖 API 错误）
+            if phase6Error == nil {
+                let fallback = makeFallbackPlan()
+                generatedPlan = fallback
+                savedPlan = try? persist(plan: fallback, modelContext: modelContext)
+                phase6StreamedText = phase6StreamedText.isEmpty ? "模型返回格式有误，已使用默认计划，可在计划页手动调整。" : phase6StreamedText
+            }
         }
     }
 
@@ -438,6 +513,36 @@ final class OnboardingViewModel: ObservableObject {
     private func syncProfileState() {
         userProfile?.onboardingPhase = phase
         try? modelContext?.save()
+    }
+
+    private func dietaryOptionDescriptor(for restriction: DietaryRestriction) -> (emoji: String, label: String) {
+        switch restriction {
+        case .vegetarian:
+            return ("🥗", "素食")
+        case .vegan:
+            return ("🌱", "纯素")
+        case .halal:
+            return ("🕌", "清真")
+        case .lactoseFree:
+            return ("🥛", "无乳糖")
+        case .glutenFree:
+            return ("🌾", "无麸质")
+        case .nutFree:
+            return ("🥜", "无坚果")
+        case .lowSugar:
+            return ("🧃", "低糖")
+        case .lowSodium:
+            return ("🧂", "低钠")
+        case .seafoodFree:
+            return ("🦐", "无海鲜")
+        case .other:
+            return ("👌", "没有限制")
+        }
+    }
+
+    private func clampCurrentSubStep() {
+        let maxIndex = max(totalSubSteps(for: phase) - 1, 0)
+        currentSubStep = min(max(currentSubStep, 0), maxIndex)
     }
 
     private func providerConfig() -> ProviderConfig {
@@ -546,13 +651,26 @@ final class OnboardingViewModel: ObservableObject {
     private func streamPlanResponse(router: LLMRouter?, prompt: String) async -> String {
         guard let router else { return "" }
         let messages = [ChatMessage(role: .system, content: prompt), ChatMessage(role: .user, content: "请开始生成。")]
+        let config = ChatConfig(temperature: 0.6, maxTokens: 8192, stream: true)
         var output = ""
         var jsonDepth = 0
         var scanCursor: String.Index? = nil   // 已扫描到的位置
         var jsonEndIndex: String.Index? = nil // JSON 根级 } 的位置
 
+        #if DEBUG
+        DebugLogger.shared.log(.llmRequest(
+            model: router.primaryProvider?.defaultModel ?? "unknown",
+            provider: router.primaryProvider?.name ?? "unknown",
+            messages: messages,
+            config: LLMRequestConfig(
+                temperature: config.temperature,
+                maxTokens: config.maxTokens,
+                stream: config.stream
+            )
+        ))
+        #endif
         do {
-            for try await event in router.chat(messages: messages, config: ChatConfig(temperature: 0.6, maxTokens: 4096, stream: true)) {
+            for try await event in router.chat(messages: messages, config: config) {
                 if case .text(let text) = event {
                     output += text
                     // 只扫描新增的字符，定位 JSON 根级结束位置
@@ -593,13 +711,64 @@ final class OnboardingViewModel: ObservableObject {
             .replacingOccurrences(of: "```", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
 
-        guard let json = firstJSONObject(in: sanitized),
-              let data = json.data(using: .utf8) else {
-            throw LLMError.invalidResponse("未提取到计划 JSON")
+        let extracted = firstJSONObject(in: sanitized) ?? spanJSON(in: sanitized) ?? sanitized
+        let repaired = repairJSON(extracted)
+        let decoder = JSONDecoder()
+
+        // 策略1：优先解析首个根级 JSON 对象
+        if let data = repaired.data(using: .utf8),
+           let plan = try? decoder.decode(GeneratedPlanResponse.self, from: data) {
+            return plan
         }
 
-        let decoder = JSONDecoder()
-        return try decoder.decode(GeneratedPlanResponse.self, from: data)
+        // 策略2：提取所有完整 JSON 块，从最后一个开始尝试
+        for candidate in allJSONObjects(in: repaired).reversed() {
+            if let data = candidate.data(using: .utf8),
+               let plan = try? decoder.decode(GeneratedPlanResponse.self, from: data) {
+                return plan
+            }
+        }
+
+        // 策略2：花括号不平衡时（如 LLM 漏写 }），取首 { 到末 } 的整段文本
+        if let span = spanJSON(in: repaired),
+           let data = span.data(using: .utf8),
+           let plan = try? decoder.decode(GeneratedPlanResponse.self, from: data) {
+            return plan
+        }
+
+        throw LLMError.invalidResponse("计划 JSON 解析失败")
+    }
+
+    /// 修复常见的 LLM JSON 格式错误
+    private func repairJSON(_ raw: String) -> String {
+        var s = raw
+        // 0. 统一全角标点，修复 key/value 分隔符异常
+        s = s.replacingOccurrences(of: "“", with: "\"")
+        s = s.replacingOccurrences(of: "”", with: "\"")
+        s = s.replacingOccurrences(of: #"\"([^\"]+)\"："#, with: "\"$1\":", options: .regularExpression)
+        // 1. LLM 有时把 "reason" 写成中文 "原因"
+        s = s.replacingOccurrences(of: "\"原因\":", with: "\"reason\":")
+        s = s.replacingOccurrences(of: "\"calutes\":", with: "\"calories\":")
+        // 2. alternatives 对象末尾漏写 }，如 "reason":"value"] → "reason":"value"}]
+        //    同时兼容 "title" 是最后一个字段的情况
+        let patterns = [
+            #"(,"reason":"(?:[^"\\]|\\.)*")\]"#,
+            #"(,"title":"(?:[^"\\]|\\.)*")\]"#
+        ]
+        for pattern in patterns {
+            s = s.replacingOccurrences(of: pattern, with: "$1}]", options: .regularExpression)
+        }
+        // 3. 数组中相邻对象缺少逗号：} { → }, {
+        s = s.replacingOccurrences(of: "} {\"", with: "}, {\"")
+        return s
+    }
+
+    /// 兜底提取：取文本中首个 { 到最后一个 } 之间的内容
+    private func spanJSON(in text: String) -> String? {
+        guard let start = text.firstIndex(of: "{"),
+              let end = text.lastIndex(of: "}"),
+              start <= end else { return nil }
+        return String(text[start...end])
     }
 
     private func persist(plan: GeneratedPlanResponse, modelContext: ModelContext) throws -> Plan {
@@ -697,6 +866,45 @@ final class OnboardingViewModel: ObservableObject {
         return nil
     }
 
+    private func allJSONObjects(in text: String) -> [String] {
+        var results: [String] = []
+        var started = false
+        var depth = 0
+        var inString = false
+        var escaping = false
+        var buffer = ""
+
+        for character in text {
+            if started { buffer.append(character) }
+
+            if character == "\"" && escaping == false {
+                inString.toggle()
+            }
+
+            if inString == false {
+                if character == "{" {
+                    if started == false {
+                        started = true
+                        buffer = "{"
+                    }
+                    depth += 1
+                } else if character == "}" {
+                    depth -= 1
+                    if started && depth == 0 {
+                        results.append(buffer)
+                        started = false
+                        buffer = ""
+                    }
+                }
+            }
+
+            escaping = character == "\\" && escaping == false
+            if character != "\\" { escaping = false }
+        }
+
+        return results
+    }
+
     private func makeFallbackPlan() -> GeneratedPlanResponse {
         let days = Weekday.allCases
         let meals: [GeneratedMealPlanItem] = days.flatMap { day in
@@ -750,6 +958,7 @@ final class OnboardingViewModel: ObservableObject {
 
     private func applyDraft(to profile: UserProfile?) {
         guard let profile else { return }
+        profile.nickname = draft.nickname ?? profile.nickname
         profile.primaryGoal = draft.primaryGoal ?? profile.primaryGoal
         profile.gender = draft.gender ?? profile.gender
         profile.birthDate = draft.birthDate ?? profile.birthDate
@@ -760,15 +969,17 @@ final class OnboardingViewModel: ObservableObject {
         profile.cookingAbility = draft.cookingAbility ?? profile.cookingAbility
         profile.dailyBudget = draft.dailyBudget
         profile.trainingExperience = draft.trainingExperience ?? profile.trainingExperience
+        profile.trainingVenue = draft.trainingVenue
         profile.availableEquipment = draft.availableEquipment
         profile.trainingDaysPerWeek = draft.trainingDaysPerWeek ?? profile.trainingDaysPerWeek
         profile.sessionDurationMin = draft.sessionDurationMin ?? profile.sessionDurationMin
         profile.injuriesOrLimitations = draft.injuriesOrLimitations ?? ""
-        profile.dietaryRestrictions = draft.dietaryRestrictions == [.other] ? [] : draft.dietaryRestrictions
+        profile.dietaryRestrictions = draft.dietaryRestrictions
         profile.updatedAt = .now
     }
 
     private func seedDraft(from profile: UserProfile) {
+        draft.nickname = profile.nickname.isEmpty ? nil : profile.nickname
         draft.primaryGoal = profile.primaryGoal
         draft.gender = profile.gender
         draft.birthDate = profile.birthDate
@@ -779,6 +990,7 @@ final class OnboardingViewModel: ObservableObject {
         draft.cookingAbility = profile.cookingAbility
         draft.dailyBudget = profile.dailyBudget
         draft.trainingExperience = profile.trainingExperience
+        draft.trainingVenue = profile.trainingVenue
         draft.availableEquipment = profile.availableEquipment
         draft.trainingDaysPerWeek = profile.trainingDaysPerWeek
         draft.sessionDurationMin = profile.sessionDurationMin
@@ -808,7 +1020,74 @@ struct GeneratedMealPlanItem: Codable, Equatable {
     var alternatives: [GeneratedAlternative]
 }
 
-struct GeneratedWorkoutPlanItem: Codable, Equatable {
+extension GeneratedMealPlanItem {
+    enum CodingKeys: String, CodingKey {
+        case weekday, mealType, title, calories, calutes, proteinG, carbsG, fatG, description, tags, alternatives
+    }
+}
+
+extension GeneratedMealPlanItem {
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        weekday = try container.decode(Weekday.self, forKey: .weekday)
+        title = (try? container.decode(String.self, forKey: .title)) ?? ""
+        calories = Self.decodeLossyDouble(from: container, primary: .calories, fallback: .calutes)
+        proteinG = Self.decodeLossyDouble(from: container, primary: .proteinG)
+        carbsG = Self.decodeLossyDouble(from: container, primary: .carbsG)
+        fatG = Self.decodeLossyDouble(from: container, primary: .fatG)
+        description = (try? container.decode(String.self, forKey: .description)) ?? ""
+        tags = (try? container.decode([String].self, forKey: .tags)) ?? []
+        alternatives = (try? container.decode([GeneratedAlternative].self, forKey: .alternatives)) ?? []
+
+        let rawMealType = (try? container.decode(String.self, forKey: .mealType)) ?? MealType.breakfast.rawValue
+        mealType = Self.mapMealType(rawMealType)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(weekday, forKey: .weekday)
+        try container.encode(mealType, forKey: .mealType)
+        try container.encode(title, forKey: .title)
+        try container.encode(calories, forKey: .calories)
+        try container.encode(proteinG, forKey: .proteinG)
+        try container.encode(carbsG, forKey: .carbsG)
+        try container.encode(fatG, forKey: .fatG)
+        try container.encode(description, forKey: .description)
+        try container.encode(tags, forKey: .tags)
+        try container.encode(alternatives, forKey: .alternatives)
+    }
+
+    private static func mapMealType(_ raw: String) -> MealType {
+        switch raw.lowercased() {
+        case "brunch": return .breakfast
+        case "snack", "tea", "dessert": return .snack
+        case "dinner", "supper": return .dinner
+        default: return MealType(rawValue: raw.lowercased()) ?? .lunch
+        }
+    }
+
+    private static func decodeLossyDouble(
+        from container: KeyedDecodingContainer<CodingKeys>,
+        primary: CodingKeys,
+        fallback: CodingKeys? = nil
+    ) -> Double {
+        if let value = try? container.decode(Double.self, forKey: primary) {
+            return value
+        }
+        if let fallback, let value = try? container.decode(Double.self, forKey: fallback) {
+            return value
+        }
+        if let value = try? container.decode(Int.self, forKey: primary) {
+            return Double(value)
+        }
+        if let fallback, let value = try? container.decode(Int.self, forKey: fallback) {
+            return Double(value)
+        }
+        return 0
+    }
+}
+
+struct GeneratedWorkoutPlanItem: Equatable {
     var weekday: Weekday
     var sessionTitle: String
     var workoutType: WorkoutType
@@ -819,9 +1098,54 @@ struct GeneratedWorkoutPlanItem: Codable, Equatable {
     var tags: [String]
 }
 
-struct GeneratedAlternative: Codable, Equatable {
+extension GeneratedWorkoutPlanItem: Codable {
+    enum CodingKeys: String, CodingKey {
+        case weekday, sessionTitle, workoutType, isRestDay, plannedDurationMin, exercises, notes, tags
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        weekday            = try c.decode(Weekday.self, forKey: .weekday)
+        sessionTitle       = try c.decode(String.self, forKey: .sessionTitle)
+        let typeRaw        = (try? c.decode(String.self, forKey: .workoutType)) ?? "strength"
+        workoutType        = WorkoutType(rawValue: typeRaw) ?? Self.mapWorkoutType(typeRaw)
+        isRestDay          = (try? c.decode(Bool.self,   forKey: .isRestDay))          ?? false
+        plannedDurationMin = (try? c.decode(Int.self,    forKey: .plannedDurationMin)) ?? 60
+        exercises          = (try? c.decode([ExerciseTemplate].self, forKey: .exercises)) ?? []
+        notes              = (try? c.decode(String.self, forKey: .notes)) ?? ""
+        tags               = (try? c.decode([String].self, forKey: .tags)) ?? []
+    }
+
+    /// LLM 有时输出非标准 workoutType 字符串，在此做容错映射
+    private static func mapWorkoutType(_ raw: String) -> WorkoutType {
+        switch raw.lowercased() {
+        case "mixed", "hiit", "circuit", "functional": return .strength
+        case "mobility", "yoga", "stretch", "flexibility": return .flexibility
+        case "sport", "game", "outdoor": return .sport
+        case "rest", "recovery", "active_recovery": return .rest
+        default: return .cardio
+        }
+    }
+}
+
+struct GeneratedAlternative: Equatable {
     var title: String
     var reason: String
+
+    init(title: String, reason: String) {
+        self.title = title
+        self.reason = reason
+    }
+}
+
+extension GeneratedAlternative: Codable {
+    private enum CodingKeys: String, CodingKey { case title, reason }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title  = (try? c.decode(String.self, forKey: .title))  ?? ""
+        reason = (try? c.decode(String.self, forKey: .reason)) ?? ""
+    }
 }
 
 private extension Weekday {

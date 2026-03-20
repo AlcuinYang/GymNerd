@@ -438,6 +438,7 @@ struct SettingsView: View {
                         .padding(.horizontal, .spacingLG)
                         .padding(.vertical, .spacingLG)
                     }
+                    .scrollDismissesKeyboard(.interactively)
                     .background(
                         LinearGradient(
                             colors: [Color.brandLight, Color.backgroundSecondary, Color.backgroundPrimary],
@@ -449,6 +450,18 @@ struct SettingsView: View {
                     .navigationTitle(sheetTitle(for: sheet))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        ToolbarItem(placement: .keyboard) {
+                            HStack {
+                                Spacer()
+                                Button("完成") {
+                                    UIApplication.shared.sendAction(
+                                        #selector(UIResponder.resignFirstResponder),
+                                        to: nil, from: nil, for: nil
+                                    )
+                                }
+                                .fontWeight(.semibold)
+                            }
+                        }
                         ToolbarItem(placement: .topBarTrailing) {
                             Button("完成") {
                                 activeSheet = nil
@@ -1283,8 +1296,16 @@ struct SettingsView: View {
     }
 
     private var equipmentText: String {
-        let values = activeProfile?.availableEquipment.map(\.displayName) ?? []
-        return values.isEmpty ? "待填写" : values.joined(separator: "、")
+        guard let profile = activeProfile else { return "待填写" }
+        switch profile.trainingVenue {
+        case .commercial:
+            return "商业健身房全套器械"
+        case .bodyweight:
+            return "徒手，无额外器械"
+        case .homeGym:
+            let values = profile.availableEquipment.map(\.displayName)
+            return values.isEmpty ? "未指定" : values.joined(separator: "、")
+        }
     }
 
     private var injuryText: String {

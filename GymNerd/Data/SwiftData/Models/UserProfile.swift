@@ -28,6 +28,7 @@ final class UserProfile {
     var onboardingCompleted: Bool
     var onboardingPhase: OnboardingPhase
     var dailyWaterGoalMl: Int
+    var dailyStepGoal: Int
     var hydrationReminderEnabled: Bool
     var hydrationReminderIntervalMin: Int
     var hydrationReminderStartHour: Int
@@ -52,17 +53,32 @@ final class UserProfile {
         set { cuisinePreferencesData = ModelValueCoder.encode(newValue) }
     }
 
+    @Transient
     var availableEquipment: [Equipment] {
-        get { ModelValueCoder.decode([Equipment].self, from: availableEquipmentData, fallback: []) }
-        set { availableEquipmentData = ModelValueCoder.encode(newValue) }
+        get { equipmentPayload.availableEquipment }
+        set {
+            var payload = equipmentPayload
+            payload.availableEquipment = newValue
+            availableEquipmentData = encodeEquipmentPayload(payload)
+        }
+    }
+
+    @Transient
+    var trainingVenue: TrainingVenue {
+        get { equipmentPayload.trainingVenue }
+        set {
+            var payload = equipmentPayload
+            payload.trainingVenue = newValue
+            availableEquipmentData = encodeEquipmentPayload(payload)
+        }
     }
 
     init(
         nickname: String = "",
         birthDate: Date = .now,
-        gender: Gender = .other,
+        gender: Gender = .male,
         heightCm: Double = 0,
-        occupation: OccupationType = .other,
+        occupation: OccupationType = .student,
         occupationDetail: String = "",
         activityLevel: ActivityLevel = .sedentary,
         sleepHoursPerDay: Double = 8,
@@ -70,11 +86,12 @@ final class UserProfile {
         targetWeightKg: Double? = nil,
         targetBodyFatPercent: Double? = nil,
         targetDate: Date? = nil,
-        dietaryRestrictions: [DietaryRestriction] = [],
+        dietaryRestrictions: [DietaryRestriction] = [.other],
         cuisinePreferences: [String] = [],
-        cookingAbility: CookingAbility = .basic,
+        cookingAbility: CookingAbility = .none,
         dailyBudget: Double? = nil,
         trainingExperience: TrainingLevel = .beginner,
+        trainingVenue: TrainingVenue = .commercial,
         availableEquipment: [Equipment] = [],
         trainingDaysPerWeek: Int = 3,
         sessionDurationMin: Int = 60,
@@ -82,6 +99,7 @@ final class UserProfile {
         onboardingCompleted: Bool = false,
         onboardingPhase: OnboardingPhase = .phase0,
         dailyWaterGoalMl: Int = 2000,
+        dailyStepGoal: Int = 10_000,
         hydrationReminderEnabled: Bool = false,
         hydrationReminderIntervalMin: Int = 60,
         hydrationReminderStartHour: Int = 8,
@@ -113,13 +131,17 @@ final class UserProfile {
         self.cookingAbility = cookingAbility
         self.dailyBudget = dailyBudget
         self.trainingExperience = trainingExperience
-        self.availableEquipmentData = ModelValueCoder.encode(availableEquipment)
+        self.availableEquipmentData = Self.makeEquipmentPayloadData(
+            trainingVenue: trainingVenue,
+            availableEquipment: availableEquipment
+        )
         self.trainingDaysPerWeek = trainingDaysPerWeek
         self.sessionDurationMin = sessionDurationMin
         self.injuriesOrLimitations = injuriesOrLimitations
         self.onboardingCompleted = onboardingCompleted
         self.onboardingPhase = onboardingPhase
         self.dailyWaterGoalMl = dailyWaterGoalMl
+        self.dailyStepGoal = dailyStepGoal
         self.hydrationReminderEnabled = hydrationReminderEnabled
         self.hydrationReminderIntervalMin = hydrationReminderIntervalMin
         self.hydrationReminderStartHour = hydrationReminderStartHour
@@ -134,4 +156,82 @@ final class UserProfile {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
+
+    private var equipmentPayload: UserProfileEquipmentPayload {
+        Self.decodeEquipmentPayload(from: availableEquipmentData)
+    }
+
+    private func encodeEquipmentPayload(_ payload: UserProfileEquipmentPayload) -> Data {
+        Self.encodeEquipmentPayload(payload)
+    }
+
+    private static func makeEquipmentPayloadData(trainingVenue: TrainingVenue, availableEquipment: [Equipment]) -> Data {
+        encodeEquipmentPayload(UserProfileEquipmentPayload(trainingVenue: trainingVenue, availableEquipment: availableEquipment))
+    }
+
+    private static func encodeEquipmentPayload(_ payload: UserProfileEquipmentPayload) -> Data {
+        ModelValueCoder.encode(payload)
+    }
+
+    private static func decodeEquipmentPayload(from data: Data) -> UserProfileEquipmentPayload {
+        guard data.isEmpty == false else {
+            return UserProfileEquipmentPayload(trainingVenue: .bodyweight, availableEquipment: [])
+        }
+
+        if let payload = try? JSONDecoder().decode(UserProfileEquipmentPayload.self, from: data) {
+            return payload
+        }
+
+        if let legacyRawValues = try? JSONDecoder().decode([String].self, from: data) {
+            return legacyPayload(from: legacyRawValues)
+        }
+
+        if let legacyEquipment = try? JSONDecoder().decode([Equipment].self, from: data) {
+            return UserProfileEquipmentPayload(trainingVenue: legacyEquipment.isEmpty ? .bodyweight : .homeGym, availableEquipment: legacyEquipment)
+        }
+
+        return UserProfileEquipmentPayload(trainingVenue: .bodyweight, availableEquipment: [])
+    }
+
+    private static func legacyPayload(from rawValues: [String]) -> UserProfileEquipmentPayload {
+        var venue: TrainingVenue = .bodyweight
+        var equipment: [Equipment] = []
+
+        for rawValue in rawValues {
+            switch rawValue {
+            case "gym":
+                venue = .commercial
+            case "bodyweight":
+                venue = .bodyweight
+            case "dumbbells":
+                equipment.append(.dumbbells)
+            case "barbell":
+                equipment.append(.barbell)
+            case "resistanceBand":
+                equipment.append(.resistanceBand)
+            case "kettlebell":
+                equipment.append(.kettlebell)
+            case "machine":
+                equipment.append(.machine)
+            case "treadmill":
+                equipment.append(.treadmill)
+            default:
+                break
+            }
+        }
+
+        if venue == .bodyweight, equipment.isEmpty == false {
+            venue = .homeGym
+        }
+
+        return UserProfileEquipmentPayload(
+            trainingVenue: venue,
+            availableEquipment: Array(Set(equipment)).sorted { $0.rawValue < $1.rawValue }
+        )
+    }
+}
+
+private struct UserProfileEquipmentPayload: Codable {
+    var trainingVenue: TrainingVenue
+    var availableEquipment: [Equipment]
 }

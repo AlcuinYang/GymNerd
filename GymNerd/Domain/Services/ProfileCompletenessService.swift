@@ -11,7 +11,7 @@ struct ProfileCompletenessService {
         if profile.heightCm <= 0 { fields.append(.heightCm) }
         if Calendar.current.isDateInToday(profile.birthDate) { fields.append(.birthDate) }
         if profile.nickname.isEmpty { fields.append(.nickname) }
-        if profile.availableEquipment.isEmpty { fields.append(.availableEquipment) }
+        if profile.trainingVenue == .homeGym, profile.availableEquipment.isEmpty { fields.append(.availableEquipment) }
         if profile.trainingDaysPerWeek <= 0 { fields.append(.trainingDaysPerWeek) }
         if profile.sessionDurationMin <= 0 { fields.append(.sessionDurationMin) }
         if profile.injuriesOrLimitations.isEmpty { fields.append(.injuriesOrLimitations) }

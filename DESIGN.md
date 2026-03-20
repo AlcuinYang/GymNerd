@@ -436,15 +436,13 @@ Phase 2: 生活方式（纯 UI 问卷，共 4 屏）
     屏 2: 「你的烹饪能力？」
           选择卡片：完全不会做饭 🤷 / 会简单料理 🍳 / 家常菜没问题 👨‍🍳 / 厨艺不错 🍽
     屏 3: 「你有哪些饮食偏好 / 限制？」（多选）
-          选择卡片：无限制 / 素食 / 清真 / 乳糖不耐受 / 低碳 / 低脂 / 过敏（补充文字）
-    屏 4: 「你每天的餐食预算大约是？」（可选）
-          金额输入（元/天）+ 「不限制预算」跳过
+          选择卡片：无限制 / 素食 / 清真 / 乳糖不耐受 /  
     ↓
 Phase 3: 训练背景（纯 UI 问卷，共 4 屏）
     屏 1: 「你的训练经验？」
           选择卡片：健身小白 🌱 / 断断续续练过 🌿 / 坚持训练 1 年+ 💪 / 运动老手 🏆
     屏 2: 「你能用到哪些器材？」（多选）
-          选择卡片：无器材（徒手）/ 哑铃 / 杠铃 / 商业健身房 / 家用综合训练架
+          选择卡片：无器材（徒手）/ 哑铃 / 商业健身房 / 家用综合训练架
     屏 3: 「你每周能训练几天？每次多久？」
           两个步进器：天数（1-7）× 时长（30/45/60/90/120 分钟）
     屏 4: 「有没有受伤或身体限制？」（可选）
@@ -1469,6 +1467,20 @@ Dashboard 采用**非对称 Bento 网格**，模块由 `ContextualDashboardEngin
 │  │ [记录]   │ │              │   │
 │  └──────────┘ └───────────────┘   │
 │                                    │
+│  ┌──────────────────────────────┐  │  ← 最近运动 Section（全宽）
+│  │  最近运动          查看全部 > │  │    Section Header + 导航按钮
+│  ├──────────────────────────────┤  │
+│  │ ┌────────────────────────┐   │  │  ← 运动行（WorkoutRow）
+│  │ │ 🟢  力量训练  ●●■    昨天 >│  │    图标 + 类型 + 肌群点 + 日期
+│  │ │     338 千卡  │  53 分钟   │  │    热量 | 时长（竖线分隔）
+│  │ └────────────────────────┘   │  │
+│  │ ┌────────────────────────┐   │  │
+│  │ │ 🟢  力量训练  ●●    3/16 > │  │
+│  │ │     285 千卡  │  46 分钟   │  │
+│  │ └────────────────────────┘   │  │
+│  │  （最多展示 3 条，点"查看全部"→ WorkoutLog 列表页）
+│  └──────────────────────────────┘  │
+│                                    │
 │  ┌──────────────────────────────┐  │
 │  │  💡 今日建议                  │  │  ← AI Tips 卡（Liquid Glass 材质）
 │  │  "本周蛋白质摄入持续偏低，    │  │    懒加载，Nudge 有内容时被替换
@@ -1485,6 +1497,61 @@ Dashboard 采用**非对称 Bento 网格**，模块由 `ContextualDashboardEngin
              松手后 spring 回弹（stiffness 300, damping 20）
 内联快捷操作按钮 → 格子内直接执行，无需跳转页面（如 [+300ml] [记录体重]）
 ```
+
+#### Dashboard · 最近运动 Section 详细规范
+
+**位置：** 两栏小 Bento 格（训练 + 饮水）下方，AI Tips 卡上方；始终可见，不受 `ContextualDashboardEngine` 优先级排序影响。
+
+**数据来源：**
+- 优先读 `WorkoutLog`（SwiftData）中最近 `startedAt` 倒序的 3 条记录
+- 若用户授权 HealthKit 且 SwiftData 无记录，fallback 读 HealthKit Workout samples
+
+**WorkoutRow 卡片规范：**
+```
+┌──────────────────────────────────────────┐
+│  [图标圈]  类型名    [肌群小点 ×N]   日期 > │
+│            热量数字 千卡 │ 时长          │
+└──────────────────────────────────────────┘
+```
+| 元素 | 规格 |
+|------|------|
+| 图标圈 | 48×48pt，`brandLight` 背景（绿色浅色），SF Symbol 居中，`brandPrimary` 色 |
+| 类型名 | `.system(size: 15, weight: .semibold)`，`textPrimary` |
+| 肌群小点 | 直径 7pt 圆点，最多 4 个，颜色对应肌群（`brandPrimary` / `brandAccent` / `textTertiary`）；从 `WorkoutLog.exercises` 提取肌群分类 |
+| 日期 | 今天→"今天"，昨天→"昨天"，否则"M月d日"；`.system(size: 13)`，`textSecondary` |
+| `>` 箭头 | `chevron.right`，`textTertiary`，跳转 WorkoutLog 详情页 |
+| 热量 | `\(Int(kcal)) 千卡`，`.system(size: 22, weight: .bold)`，`textPrimary` |
+| 分隔竖线 | 1pt，`textTertiary.opacity(0.4)` |
+| 时长 | `\(min) 分钟` 或 `\(h)h \(m)m`；`.system(size: 22, weight: .bold)`，`textPrimary` |
+
+**Section Header：**
+```swift
+HStack {
+    Text("最近运动")
+        .font(.system(size: 17, weight: .bold))
+    Spacer()
+    NavigationLink("查看全部") { WorkoutLogListView() }
+        .font(.system(size: 14))
+        .foregroundStyle(Color.brandPrimary)
+}
+```
+
+**空状态：**
+```
+┌──────────────────────────────┐
+│  还没有运动记录               │
+│  去 Chat 说一句"今天跑了30分钟"│
+│  或点击下方快速记录            │
+│           [记录运动]          │
+└──────────────────────────────┘
+```
+
+**卡片样式：**
+- 背景：`.backgroundPrimary.opacity(0.94)` + `ultraThinMaterial`
+- 圆角：`cornerRadius: 16, style: .continuous`
+- 描边：`Color.white.opacity(0.8)` strokeBorder 1pt
+- 阴影：`black.opacity(0.04)` radius 10 y 4
+- 每行之间间距：`8pt`；点击整行 → `.selection` Taptic + 跳转详情
 
 #### 计划（Plan）
 

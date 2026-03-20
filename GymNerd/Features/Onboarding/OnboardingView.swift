@@ -25,6 +25,7 @@ struct OnboardingView: View {
                 phaseView
             }
         }
+        .ignoresSafeArea(.keyboard)
         .onAppear {
             viewModel.configure(appContainer: appContainer, modelContext: modelContext, profile: profile)
             viewModel.applyDefaultValueIfNeeded()
@@ -115,6 +116,8 @@ struct OnboardingScaffold<Content: View, Footer: View>: View {
     @ViewBuilder let content: Content
     @ViewBuilder let footer: Footer
 
+    @State private var keyboardHeight: CGFloat = 0
+
     init(
         title: String,
         subtitle: String? = nil,
@@ -144,24 +147,35 @@ struct OnboardingScaffold<Content: View, Footer: View>: View {
             footer
                 .padding(.horizontal, 24)
                 .padding(.top, 10)
-                .padding(.bottom, 16)
+                .padding(.bottom, keyboardHeight > 0 ? keyboardHeight : 16)
                 .background(.ultraThinMaterial)
+                .animation(.easeOut(duration: 0.25), value: keyboardHeight)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
+            guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let newHeight = max(0, UIScreen.main.bounds.height - frame.minY)
+            withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = newHeight }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = 0 }
         }
     }
 
     private var scaffoldContent: some View {
-        VStack(alignment: .leading, spacing: 24) {
+        VStack(alignment: .center, spacing: 24) {
             Text(title)
                 .font(.system(size: 34, weight: .black, design: .rounded))
                 .foregroundStyle(Color.textPrimary)
+                .multilineTextAlignment(.center)
             if let subtitle {
                 Text(subtitle)
                     .font(.system(size: 18, weight: .medium, design: .rounded))
                     .foregroundStyle(Color.textSecondary)
+                    .multilineTextAlignment(.center)
             }
             content
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .center)
         .padding(24)
     }
 }
@@ -181,19 +195,33 @@ struct PhasePager<Content: View>: View {
             }
         } footer: {
             HStack(spacing: 12) {
-                Button("返回") { backAction() }
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: AppTheme.primaryButtonHeight)
-                    .background(Color.backgroundPrimary.opacity(0.92))
-                    .foregroundStyle(Color.brandPrimary)
-                    .clipShape(Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
-                    )
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    backAction()
+                } label: {
+                    Text("返回")
+                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: AppTheme.primaryButtonHeight)
+                        .background(Color.backgroundPrimary.opacity(0.92))
+                        .foregroundStyle(Color.brandPrimary)
+                        .clipShape(Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
+                        )
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
 
-                Button("继续") { forwardAction() }
+                Button {
+                    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    forwardAction()
+                } label: {
+                    Text("继续")
+                        .frame(maxWidth: .infinity)
+                        .contentShape(Capsule())
+                }
                     .disabled(!canContinue)
                     .onboardingPrimaryButton()
             }
@@ -221,6 +249,23 @@ func onboardingInfoCard(title: String, detail: String) -> some View {
 }
 
 extension View {
+    func keyboardDismissToolbar() -> some View {
+        self.toolbar {
+            ToolbarItem(placement: .keyboard) {
+                HStack {
+                    Spacer()
+                    Button("完成") {
+                        UIApplication.shared.sendAction(
+                            #selector(UIResponder.resignFirstResponder),
+                            to: nil, from: nil, for: nil
+                        )
+                    }
+                    .fontWeight(.semibold)
+                }
+            }
+        }
+    }
+
     func onboardingInputShell() -> some View {
         self
             .padding(.horizontal, 18)
@@ -260,7 +305,7 @@ extension OnboardingViewModel {
     var currentProgress: CGFloat {
         let base = switch phase {
         case .phase0: 0.05
-        case .phase1: 0.14 + CGFloat(currentSubStep) / 7 * 0.26
+        case .phase1: 0.14 + CGFloat(currentSubStep) / 8 * 0.26
         case .phase2: 0.42 + CGFloat(currentSubStep) / 4 * 0.16
         case .phase3: 0.58 + CGFloat(currentSubStep) / 4 * 0.16
         case .phase4: 0.76

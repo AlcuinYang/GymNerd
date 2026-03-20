@@ -2,6 +2,7 @@
 import SwiftUI
 import SwiftData
 import Charts
+import HealthKit
 
 struct DashboardView: View {
     @EnvironmentObject private var appContainer: AppContainer
@@ -15,6 +16,9 @@ struct DashboardView: View {
     @State private var isLoadingTip = false
     @State private var isBootstrapping = true
     @State private var lastNightVitals: LastNightVitals?
+    @State private var todaySteps: Int?
+    @State private var todayActiveCalories: Double?
+    @State private var recentHKWorkouts: [HKWorkout] = []
 
     private let calendar = Calendar.current
 
@@ -45,6 +49,14 @@ struct DashboardView: View {
                                 hydrationCard
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
+
+                            HStack(alignment: .top, spacing: .spacingLG) {
+                                todayStepsCard
+                                todayActiveCaloriesCard
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            recentWorkoutsSection
 
                             lastNightVitalsSection
 
@@ -113,13 +125,11 @@ struct DashboardView: View {
                     isBootstrapping = false
                 }
                 await loadDailyTipIfNeeded()
-                let hkService = HealthKitService()
-                if hkService.isAvailable {
-                    lastNightVitals = await hkService.fetchLastNightVitals()
-                }
+                await loadHealthSnapshot()
             }
             .refreshable {
                 await loadDailyTipIfNeeded(force: true)
+                await loadHealthSnapshot()
             }
         }
     }
@@ -356,6 +366,207 @@ struct DashboardView: View {
         }
     }
 
+    private var recentWorkoutsSection: some View {
+        VStack(alignment: .leading, spacing: .spacingMD) {
+            HStack {
+                Text("最近运动")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.textPrimary)
+                Spacer()
+                Button("查看全部") {
+                    appContainer.selectedTab = .progress
+                }
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.brandPrimary)
+                .buttonStyle(.plain)
+            }
+
+            if recentHKWorkouts.isEmpty {
+                GNCard {
+                    GNEmptyState(
+                        icon: "figure.run",
+                        title: "还没有运动记录",
+                        message: "用 Apple Watch 开始训练，数据会自动同步到这里"
+                    )
+                }
+            } else {
+                VStack(spacing: .spacingSM) {
+                    ForEach(recentHKWorkouts.prefix(4), id: \.uuid) { workout in
+                        hkWorkoutRow(workout)
+                    }
+                }
+            }
+        }
+    }
+
+    private func hkWorkoutRow(_ workout: HKWorkout) -> some View {
+        HStack(spacing: 14) {
+            ZStack {
+                Circle().fill(Color.brandLight)
+                Image(systemName: hkWorkoutSFSymbol(workout.workoutActivityType))
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color.brandPrimary)
+            }
+            .frame(width: 52, height: 52)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(hkWorkoutDisplayName(workout.workoutActivityType))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(Color.textSecondary)
+
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(hkPrimaryMetric(for: workout))
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundStyle(Color.textPrimary)
+                    Text(hkPrimaryUnit(for: workout))
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.textSecondary)
+                    Text("│").foregroundStyle(.tertiary)
+                        .font(.system(size: 13))
+                    Text(hkDurationText(workout.duration))
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.textSecondary)
+                }
+            }
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(relativeDateText(workout.startDate))
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.textSecondary)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(14)
+        .background(Color.backgroundPrimary.opacity(0.94))
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.8), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.04), radius: 10, x: 0, y: 4)
+    }
+
+    private func hkPrimaryMetric(for workout: HKWorkout) -> String {
+        let distanceTypes: Set<HKWorkoutActivityType> = [.walking, .running, .cycling, .hiking, .swimming]
+        if distanceTypes.contains(workout.workoutActivityType),
+           let dist = workout.totalDistance?.doubleValue(for: .meter()) {
+            return String(format: "%.2f", dist / 1000)
+        }
+        let kcal = workout.totalEnergyBurned?.doubleValue(for: .kilocalorie()) ?? 0
+        return "\(Int(kcal))"
+    }
+
+    private func hkPrimaryUnit(for workout: HKWorkout) -> String {
+        let distanceTypes: Set<HKWorkoutActivityType> = [.walking, .running, .cycling, .hiking, .swimming]
+        if distanceTypes.contains(workout.workoutActivityType), workout.totalDistance != nil {
+            return "公里"
+        }
+        return "千卡"
+    }
+
+    private func hkDurationText(_ seconds: TimeInterval) -> String {
+        let min = Int(seconds) / 60
+        if min < 60 { return "\(min) 分钟" }
+        return "\(min / 60)h \(min % 60)m"
+    }
+
+    private func hkWorkoutDisplayName(_ type: HKWorkoutActivityType) -> String {
+        switch type {
+        case .traditionalStrengthTraining, .functionalStrengthTraining: return "力量训练"
+        case .running:   return "户外跑步"
+        case .walking:   return "户外步行"
+        case .cycling:   return "骑行"
+        case .swimming:  return "游泳"
+        case .yoga:      return "瑜伽"
+        case .hiking:    return "徒步"
+        case .elliptical: return "椭圆机"
+        case .rowing:    return "划船机"
+        case .tennis:    return "网球"
+        case .basketball: return "篮球"
+        case .soccer:    return "足球"
+        case .highIntensityIntervalTraining: return "HIIT"
+        case .coreTraining: return "核心训练"
+        default:         return "运动"
+        }
+    }
+
+    private func hkWorkoutSFSymbol(_ type: HKWorkoutActivityType) -> String {
+        switch type {
+        case .traditionalStrengthTraining, .functionalStrengthTraining:
+            return "figure.strengthtraining.traditional"
+        case .running:   return "figure.run"
+        case .walking:   return "figure.walk"
+        case .cycling:   return "figure.outdoor.cycle"
+        case .swimming:  return "figure.pool.swim"
+        case .yoga:      return "figure.yoga"
+        case .hiking:    return "figure.hiking"
+        case .highIntensityIntervalTraining: return "figure.hiit"
+        case .coreTraining: return "figure.core.training"
+        default:         return "figure.mixed.cardio"
+        }
+    }
+
+    private var todayStepsCard: some View {
+        GNCard {
+            VStack(alignment: .leading, spacing: .spacingMD) {
+                Text("今日步数")
+                    .font(.system(size: 18, weight: .semibold))
+
+                Text(todaySteps.map { "\($0.formatted()) 步" } ?? "--")
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.brandPrimary)
+
+                Text("目标 \(stepGoalText)")
+                    .foregroundStyle(Color.textSecondary)
+
+                if todaySteps == nil {
+                    healthPermissionButton
+                }
+            }
+        }
+    }
+
+    private var todayActiveCaloriesCard: some View {
+        GNCard {
+            VStack(alignment: .leading, spacing: .spacingMD) {
+                Text("主动消耗")
+                    .font(.system(size: 18, weight: .semibold))
+
+                Text(todayActiveCalories.map { "\(Int($0)) kcal" } ?? "--")
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.brandPrimary)
+
+                Text(todayActiveCalories == nil ? "读取今日活动热量" : "来自 Apple 健康")
+                    .foregroundStyle(Color.textSecondary)
+
+                if todayActiveCalories == nil {
+                    healthPermissionButton
+                }
+            }
+        }
+    }
+
+    private var healthPermissionButton: some View {
+        Button {
+            Task {
+                await requestHealthPermissionsAndReload()
+            }
+        } label: {
+            Text("开启权限")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.brandPrimary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, .spacingMD)
+                .background(Color.brandLight)
+                .clipShape(RoundedRectangle(cornerRadius: .radiusLG, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
     private var lastNightVitalsSection: some View {
         VStack(alignment: .leading, spacing: .spacingMD) {
             Text("昨晚生命体征")
@@ -491,6 +702,17 @@ struct DashboardView: View {
         activeProfile?.dailyWaterGoalMl ?? 2000
     }
 
+    private var stepGoal: Int {
+        max(activeProfile?.dailyStepGoal ?? 10_000, 10_000)
+    }
+
+    private var stepGoalText: String {
+        if let configuredGoal = activeProfile?.dailyStepGoal, configuredGoal > 0 {
+            return "\(stepGoal.formatted()) 步"
+        }
+        return "走路 10,000 步"
+    }
+
     private var dailyCalorieGoal: Int {
         switch activeProfile?.primaryGoal {
         case .some(.loseWeight): 1800
@@ -613,6 +835,57 @@ struct DashboardView: View {
             return "今天还有训练计划没完成，建议先把 20 分钟热身安排上。"
         }
         return "今天节奏稳定，继续把晚间饮食控制在目标范围内。"
+    }
+
+    @MainActor
+    private func loadHealthSnapshot() async {
+        let hkService = HealthKitService()
+        guard hkService.isAvailable else { return }
+
+        async let steps = hkService.fetchTodayStepCount()
+        async let calories = hkService.fetchTodayActiveCalories()
+        async let vitals = hkService.fetchLastNightVitals()
+
+        let (resolvedSteps, resolvedCalories, resolvedVitals) = await (steps, calories, vitals)
+        todaySteps = resolvedSteps
+        todayActiveCalories = resolvedCalories
+        lastNightVitals = resolvedVitals
+
+        if let workouts = try? await hkService.fetchRecentHKWorkouts(days: 14) {
+            recentHKWorkouts = Array(workouts.prefix(4))
+        }
+    }
+
+    @MainActor
+    private func requestHealthPermissionsAndReload() async {
+        let hkService = HealthKitService()
+        do {
+            try await hkService.requestAuthorization()
+            activeProfile?.healthKitConnected = true
+            activeProfile?.updatedAt = .now
+            try? modelContext.save()
+            await loadHealthSnapshot()
+        } catch {
+            appContainer.present(error: .invalidResponse("HealthKit 授权失败：\(error.localizedDescription)"))
+        }
+    }
+
+    private func relativeDateText(_ date: Date) -> String {
+        if calendar.isDateInToday(date) {
+            return "今天"
+        }
+        if calendar.isDateInYesterday(date) {
+            return "昨天"
+        }
+        let components = calendar.dateComponents([.month, .day], from: date)
+        return "\(components.month ?? 0)月\(components.day ?? 0)日"
+    }
+
+    private func durationText(_ min: Int) -> String {
+        if min < 60 {
+            return "\(min) 分钟"
+        }
+        return "\(min / 60)h \(min % 60)m"
     }
 }
 

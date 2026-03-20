@@ -145,16 +145,23 @@ extension TrainingLevel {
 extension Equipment {
     var displayName: String {
         switch self {
-        case .gym: "健身房"
         case .dumbbells: "哑铃"
-        case .barbell: "杠铃"
-        case .bodyweight: "徒手"
+        case .barbell: "杠铃 + 深蹲架"
         case .resistanceBand: "弹力带"
         case .kettlebell: "壶铃"
-        case .machine: "固定器械"
+        case .pullupBar: "单杠"
         case .treadmill: "跑步机"
-        case .bicycle: "单车"
-        case .other: "其他"
+        case .machine: "固定器械"
+        }
+    }
+}
+
+extension TrainingVenue {
+    var displayName: String {
+        switch self {
+        case .commercial: "商业健身房"
+        case .homeGym: "居家有器材"
+        case .bodyweight: "徒手 / 户外"
         }
     }
 }
@@ -162,6 +169,7 @@ extension Equipment {
 extension DietaryRestriction {
     var displayName: String {
         switch self {
+        case .other: "无限制"
         case .vegetarian: "素食"
         case .vegan: "纯素"
         case .halal: "清真"
@@ -171,7 +179,6 @@ extension DietaryRestriction {
         case .lowSugar: "控糖"
         case .lowSodium: "低钠"
         case .seafoodFree: "不吃海鲜"
-        case .other: "无限制"
         }
     }
 }
@@ -201,9 +208,9 @@ extension UserProfile {
     func resetForOnboarding() {
         nickname = ""
         birthDate = .now
-        gender = .other
+        gender = .male
         heightCm = 0
-        occupation = .other
+        occupation = .student
         occupationDetail = ""
         activityLevel = .sedentary
         sleepHoursPerDay = 8
@@ -211,11 +218,12 @@ extension UserProfile {
         targetWeightKg = nil
         targetBodyFatPercent = nil
         targetDate = nil
-        dietaryRestrictions = []
+        dietaryRestrictions = [.other]
         cuisinePreferences = []
-        cookingAbility = .basic
+        cookingAbility = .none
         dailyBudget = nil
         trainingExperience = .beginner
+        trainingVenue = .commercial
         availableEquipment = []
         trainingDaysPerWeek = 3
         sessionDurationMin = 60
@@ -223,6 +231,7 @@ extension UserProfile {
         onboardingCompleted = false
         onboardingPhase = .phase0
         dailyWaterGoalMl = 2000
+        dailyStepGoal = 10_000
         hydrationReminderEnabled = false
         hydrationReminderIntervalMin = 60
         hydrationReminderStartHour = 8

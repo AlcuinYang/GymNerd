@@ -5,6 +5,9 @@ import SwiftData
 struct PlanView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \Plan.generatedAt, order: .reverse) private var plans: [Plan]
+    @Query(sort: \MealLog.date, order: .reverse) private var mealLogs: [MealLog]
+    @Query(sort: \BodyMetric.date, order: .reverse) private var bodyMetrics: [BodyMetric]
+    @Query private var profiles: [UserProfile]
     @Environment(\.editMode) private var editMode
     @State private var selectedWeekday = Weekday(date: .now)
     @State private var showingGeneratorHint = false
@@ -19,6 +22,19 @@ struct PlanView: View {
                     List {
                         Section {
                             heroHeader(plan)
+                            if let profile = activeProfile {
+                                CalorieBudgetBannerView(
+                                    profile: profile,
+                                    todayCaloriesConsumed: todayCaloriesConsumed,
+                                    todayCaloriesBurned: todayCaloriesBurned,
+                                    todayProteinConsumed: todayProteinConsumed,
+                                    todayCarbsConsumed: todayCarbsConsumed,
+                                    todayFatConsumed: todayFatConsumed,
+                                    currentWeightKg: latestWeightKg
+                                )
+                                .listRowSeparator(.hidden)
+                                .listRowBackground(Color.clear)
+                            }
                             weekdaySelector
                                 .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                                 .listRowBackground(Color.clear)
@@ -222,6 +238,41 @@ struct PlanView: View {
         plans.first(where: \.isActive)
     }
 
+    private var activeProfile: UserProfile? {
+        profiles.first
+    }
+
+    private var latestWeightKg: Double? {
+        bodyMetrics.first(where: { ($0.weightKg ?? 0) > 0 })?.weightKg
+    }
+
+    private var todayMealLogs: [MealLog] {
+        let start = Calendar.current.startOfDay(for: .now)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? .now
+        return mealLogs.filter { $0.date >= start && $0.date < end }
+    }
+
+    private var todayCaloriesConsumed: Double {
+        todayMealLogs.reduce(0) { $0 + ($1.totalCalories ?? 0) }
+    }
+
+    private var todayProteinConsumed: Double {
+        todayMealLogs.reduce(0) { $0 + ($1.proteinG ?? 0) }
+    }
+
+    private var todayCarbsConsumed: Double {
+        todayMealLogs.reduce(0) { $0 + ($1.carbsG ?? 0) }
+    }
+
+    private var todayFatConsumed: Double {
+        todayMealLogs.reduce(0) { $0 + ($1.fatG ?? 0) }
+    }
+
+    private var todayCaloriesBurned: Double {
+        guard let profile = activeProfile else { return 0 }
+        return CalorieBudget.calculate(from: profile, currentWeightKg: latestWeightKg).tdee
+    }
+
     private var weekRangeText: String {
         let formatter = DateFormatter()
         formatter.dateFormat = "MM/dd"
@@ -233,7 +284,10 @@ struct PlanView: View {
     private func dayItems(_ plan: Plan) -> [PlanDayItem] {
         let meals = plan.mealCards.filter { $0.weekday == selectedWeekday }.map(PlanDayItem.meal)
         let workouts = plan.workoutCards.filter { $0.weekday == selectedWeekday }.map(PlanDayItem.workout)
-        return (meals + workouts).sorted { $0.sortOrder < $1.sortOrder }
+        return (meals + workouts).sorted {
+            if $0.isCompleted != $1.isCompleted { return !$0.isCompleted }
+            return $0.sortOrder < $1.sortOrder
+        }
     }
 
     private var selectedMealCount: Int {
@@ -396,6 +450,13 @@ private enum PlanDayItem: Identifiable {
         switch self {
         case .meal(let card): card.id
         case .workout(let card): card.id
+        }
+    }
+
+    var isCompleted: Bool {
+        switch self {
+        case .meal(let card): card.isCompleted
+        case .workout(let card): card.isCompleted
         }
     }
 

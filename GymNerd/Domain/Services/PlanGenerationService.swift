@@ -202,7 +202,14 @@ struct PlanGenerationService {
     }
 
     private func strengthTemplates(for profile: UserProfile?) -> [ExerciseTemplate] {
-        let bodyweightOnly = profile?.availableEquipment.isEmpty ?? true
+        let bodyweightOnly = switch profile?.trainingVenue {
+        case .some(.commercial):
+            false
+        case .some(.homeGym):
+            profile?.availableEquipment.isEmpty ?? true
+        case .some(.bodyweight), .none:
+            true
+        }
         if bodyweightOnly {
             return [
                 ExerciseTemplate(name: "深蹲", sets: 4, reps: "10-12"),

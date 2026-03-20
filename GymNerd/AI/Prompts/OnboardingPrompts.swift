@@ -2,19 +2,21 @@
 import Foundation
 
 struct UserProfileDraft: Codable, Equatable {
+    var nickname: String?
     var primaryGoal: Goal?
-    var gender: Gender?
+    var gender: Gender? = .male
     var birthDate: Date?
     var heightCm: Double?
     var currentWeightKg: Double?
     var targetWeightKg: Double?
     var targetDate: Date?
-    var occupation: OccupationType?
-    var cookingAbility: CookingAbility?
-    var dietaryRestrictions: [DietaryRestriction] = []
+    var occupation: OccupationType? = .student
+    var cookingAbility: CookingAbility? = .none
+    var dietaryRestrictions: [DietaryRestriction] = [.other]
     var dietaryRestrictionOther: String?
     var dailyBudget: Double?
-    var trainingExperience: TrainingLevel?
+    var trainingExperience: TrainingLevel? = .beginner
+    var trainingVenue: TrainingVenue = .commercial
     var availableEquipment: [Equipment] = []
     var trainingDaysPerWeek: Int?
     var sessionDurationMin: Int?
@@ -51,11 +53,26 @@ enum OnboardingPrompts {
         encoder.dateEncodingStrategy = .iso8601
         let profileJSON = (try? String(data: encoder.encode(draft), encoding: .utf8)) ?? "{}"
 
+        let venueEquipmentNote: String = {
+            switch draft.trainingVenue {
+            case .commercial:
+                return "训练场地：商业健身房（默认具备杠铃、哑铃、器械、跑步机、划船机等完整设备，可安排分化训练）"
+            case .homeGym:
+                let eq = draft.availableEquipment.map(\.rawValue).joined(separator: "、")
+                return "训练场地：家庭健身房，可用器材：\(eq.isEmpty ? "无（仅自重）" : eq)"
+            case .bodyweight:
+                return "训练场地：无器材，仅自重训练"
+            }
+        }()
+
         return """
         你是专业的个人健康规划师，基于用户完整档案生成首周计划。
 
         用户完整档案：
         \(profileJSON)
+
+        器材说明（优先于 availableEquipment 字段）：
+        \(venueEquipmentNote)
 
         HealthKit 数据摘要（如有）：
         \(healthKitSummary ?? "无")
@@ -103,8 +120,11 @@ enum OnboardingPrompts {
         }
         3. mealPlan 必须覆盖 7 天，每天 3-4 餐；是否包含 snack 由用户需求决定。
         4. workoutPlan 必须覆盖 7 天；休息日必须设置 isRestDay=true 且 exercises=[]。
-        5. 每张 meal card 必须提供 1-3 个 alternatives。
-        6. JSON 输出完成后，再追加一段 100 字以内的中文简析。
+        5. workoutType 只能是以下枚举值之一：strength | cardio | flexibility | sport | rest，禁止使用 mixed / mobility / hiit 等其他字符串。
+        6. 每张 meal card 提供 1 个 alternative。
+        7. JSON 所有 key 必须为英文（schema 中给出的原样字符串），严禁使用中文 key（如 "原因" 必须写成 "reason"）。
+        8. 每个 { 必须有对应的 }，alternatives 数组格式为 [{"title":"...","reason":"..."}]，对象必须在 } 之后才能用 ] 关闭数组。
+        9. JSON 输出完成后，再追加一段 100 字以内的中文简析。
         """
     }
 
@@ -119,7 +139,8 @@ enum OnboardingPrompts {
             "烹饪：\(cookingLabel(draft.cookingAbility))",
             "饮食限制：\(dietaryLabel(draft))",
             "训练经验：\(trainingLabel(draft.trainingExperience))",
-            "器材：\(equipmentLabel(draft.availableEquipment))",
+            "训练场地：\(draft.trainingVenue.displayName)",
+            "器材：\(equipmentLabel(venue: draft.trainingVenue, items: draft.availableEquipment))",
             "频率：\(frequencyLabel(draft))"
         ].joined(separator: "\n")
     }
@@ -192,20 +213,24 @@ enum OnboardingPrompts {
         return labels.isEmpty ? "无限制" : labels.joined(separator: "、")
     }
 
-    private static func equipmentLabel(_ items: [Equipment]) -> String {
-        guard items.isEmpty == false else { return "未填写" }
+    private static func equipmentLabel(venue: TrainingVenue, items: [Equipment]) -> String {
+        switch venue {
+        case .commercial:
+            return "商业健身房全套器械"
+        case .bodyweight:
+            return "徒手，无额外器械"
+        case .homeGym:
+            guard items.isEmpty == false else { return "未指定" }
+        }
         return items.map {
             switch $0 {
-            case .bodyweight: "无器材"
             case .dumbbells: "哑铃"
-            case .barbell: "杠铃"
-            case .gym: "商业健身房"
-            case .machine: "器械"
+            case .barbell: "杠铃 + 深蹲架"
             case .resistanceBand: "弹力带"
             case .kettlebell: "壶铃"
+            case .pullupBar: "单杠"
             case .treadmill: "跑步机"
-            case .bicycle: "单车"
-            case .other: "其他"
+            case .machine: "固定器械"
             }
         }.joined(separator: "、")
     }

@@ -6,7 +6,7 @@ struct ContextBuilder {
     private let completenessService = ProfileCompletenessService()
 
     @MainActor
-    func buildContext(modelContext: ModelContext) async -> AgentContext {
+    func buildContext(modelContext: ModelContext, router: LLMRouter? = nil) async -> AgentContext {
         let profile = try? modelContext.fetch(FetchDescriptor<UserProfile>()).first
         let meals = (try? modelContext.fetch(FetchDescriptor<MealLog>())) ?? []
         let workouts = (try? modelContext.fetch(FetchDescriptor<WorkoutLog>())) ?? []
@@ -35,7 +35,8 @@ struct ContextBuilder {
             activePlan: activePlan,
             currentDate: now,
             pendingNudges: [],
-            profileGaps: completenessService.missingFields(profile: profile)
+            profileGaps: completenessService.missingFields(profile: profile),
+            router: router
         )
         let nudges = NudgeEngine().evaluate(context: base, currentHour: calendar.component(.hour, from: now))
         return AgentContext(
@@ -45,7 +46,8 @@ struct ContextBuilder {
             activePlan: activePlan,
             currentDate: now,
             pendingNudges: nudges,
-            profileGaps: completenessService.missingFields(profile: profile)
+            profileGaps: completenessService.missingFields(profile: profile),
+            router: router
         )
     }
 
@@ -60,6 +62,16 @@ struct ContextBuilder {
 
         if let profile = context.userProfile {
             sections.append("用户目标：\(profile.primaryGoal.displayName)")
+            sections.append("训练场地：\(profile.trainingVenue.displayName)")
+            switch profile.trainingVenue {
+            case .commercial:
+                sections.append("器材：商业健身房全套器械")
+            case .homeGym:
+                let names = profile.availableEquipment.map(\.displayName)
+                sections.append("家用器材：\(names.isEmpty ? "未指定" : names.joined(separator: "、"))")
+            case .bodyweight:
+                sections.append("器材：徒手，无额外器械")
+            }
             if let sleep = profile.averageSleepHours7d {
                 sections.append("近 7 天平均睡眠：\(sleep.formatted(.number.precision(.fractionLength(1)))) 小时")
             }

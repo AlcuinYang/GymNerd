@@ -58,6 +58,7 @@ struct Phase0View: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+            .keyboardDismissToolbar()
         } footer: {
             Button {
                 Task {
@@ -72,12 +73,17 @@ struct Phase0View: View {
                     SwiftUI.ProgressView()
                         .tint(.white)
                         .frame(maxWidth: .infinity)
+                        .frame(height: AppTheme.primaryButtonHeight)
+                        .contentShape(Capsule())
                 } else {
                     Text(viewModel.connectionMode == .byok ? "验证并继续" : "继续")
                         .font(.system(size: 17, weight: .semibold, design: .rounded))
                         .frame(maxWidth: .infinity)
+                        .frame(height: AppTheme.primaryButtonHeight)
+                        .contentShape(Capsule())
                 }
             }
+            .buttonStyle(.plain)
             .disabled(!viewModel.canContinuePhase0 || viewModel.isValidatingProvider)
             .onboardingPrimaryButton()
         }

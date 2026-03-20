@@ -16,14 +16,17 @@ final class ChatViewModel: ObservableObject {
     @Published var inputText = ""
     @Published var nudges: [Nudge] = []
     @Published var quickActions: [QuickAction] = []
+    @Published var pendingIntent: PendingSlotIntent?
     @Published var isSending = false
 
     private let chatService = ChatAgentService()
     private let contextBuilder = ContextBuilder()
     private let memoryService = ConversationMemoryService()
+    private var hasLoadedPersistedConversation = false
 
-    func refresh(modelContext: ModelContext) async {
-        let context = await contextBuilder.buildContext(modelContext: modelContext)
+    func refresh(modelContext: ModelContext, router: LLMRouter? = nil) async {
+        restoreConversationIfNeeded(modelContext: modelContext)
+        let context = await contextBuilder.buildContext(modelContext: modelContext, router: router)
         nudges = context.pendingNudges
         quickActions = QuickActionProvider().actions(context: context, currentHour: Calendar.current.component(.hour, from: context.currentDate))
     }
@@ -34,31 +37,59 @@ final class ChatViewModel: ObservableObject {
         appContainer: AppContainer?,
         text: String? = nil
     ) async {
+        guard isSending == false else { return }
         let message = (text ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard message.isEmpty == false else { return }
         inputText = ""
         bubbles.append(Bubble(role: .user, text: message))
+        #if DEBUG
+        DebugLogger.shared.log(.chatTurn(role: "user", content: message))
+        #endif
         bubbles.append(Bubble(role: .assistant, text: ""))
         isSending = true
 
-        let context = await contextBuilder.buildContext(modelContext: modelContext)
+        let context = await contextBuilder.buildContext(modelContext: modelContext, router: router)
         let session = try? memoryService.loadOrCreateSession(modelContext: modelContext)
         let history: [ChatMessage]
         if let session {
             history = await memoryService.preparedHistory(for: session, router: router)
+            NSLog("[ChatViewModel] preparedHistory count=\(history.count) roles=[\(history.map(\.role.rawValue).joined(separator: ","))]")
         } else {
             history = []
+            NSLog("[ChatViewModel] preparedHistory count=0 roles=[]")
         }
         do {
-            for try await event in chatService.send(userMessage: message, history: history, context: context, router: router) {
+            var assistantRawText = ""
+            var didCompleteToolCall = false
+
+            for try await event in chatService.send(
+                userMessage: message,
+                history: history,
+                context: context,
+                router: router,
+                pendingIntent: pendingIntent
+            ) {
                 switch event {
                 case .textDelta(let delta):
+                    assistantRawText += delta
                     bubbles[bubbles.count - 1].text += delta
                 case .actionCard(let card):
                     actionCards.append(card)
+                    didCompleteToolCall = true
+                    clearPendingIntent()
                 case .done:
                     break
                 }
+            }
+
+            let cleanedAssistantText = stripPendingIntentMarker(from: bubbles[bubbles.count - 1].text)
+            bubbles[bubbles.count - 1].text = cleanedAssistantText
+            #if DEBUG
+            DebugLogger.shared.log(.chatTurn(role: "assistant", content: cleanedAssistantText))
+            #endif
+
+            if didCompleteToolCall == false {
+                pendingIntent = extractPendingIntent(from: assistantRawText)
             }
         } catch let llmError as LLMError {
             print("[ChatViewModel] LLMError: \(llmError)")
@@ -68,15 +99,18 @@ final class ChatViewModel: ObservableObject {
             bubbles[bubbles.count - 1].text = "处理失败：\(error.localizedDescription)"
         }
 
-        if let session {
+        if
+            let session,
+            let assistantMessage = bubbles.last.flatMap({ $0.role == .assistant ? $0.text : nil })
+        {
             memoryService.appendTurn(
                 session: session,
                 userMessage: message,
-                assistantMessage: bubbles.last?.text ?? ""
+                assistantMessage: assistantMessage
             )
         }
 
-        await refresh(modelContext: modelContext)
+        await refresh(modelContext: modelContext, router: router)
         isSending = false
     }
 
@@ -146,5 +180,50 @@ final class ChatViewModel: ObservableObject {
 
     func edit(card: ActionCard) {
         inputText = card.editSuggestion ?? card.detail
+    }
+
+    private func restoreConversationIfNeeded(modelContext: ModelContext) {
+        guard hasLoadedPersistedConversation == false else { return }
+        hasLoadedPersistedConversation = true
+
+        guard let session = try? memoryService.loadOrCreateSession(modelContext: modelContext) else { return }
+        NSLog("[ChatViewModel] restoring persisted session messages=\(session.messages.count)")
+
+        bubbles = session.messages.compactMap { message in
+            switch message.role {
+            case .user:
+                Bubble(role: .user, text: message.content)
+            case .assistant:
+                Bubble(role: .assistant, text: message.content)
+            default:
+                nil
+            }
+        }
+    }
+
+    private func extractPendingIntent(from text: String) -> PendingSlotIntent? {
+        guard
+            let match = text.range(of: #"<!--SLOT:\{.*?\}-->"#, options: .regularExpression),
+            let jsonRange = text.range(of: #"\{.*\}"#, options: .regularExpression, range: match),
+            let data = String(text[jsonRange]).data(using: .utf8)
+        else {
+            return nil
+        }
+
+        return try? JSONDecoder().decode(PendingSlotIntent.self, from: data)
+    }
+
+    private func stripPendingIntentMarker(from text: String) -> String {
+        guard let regex = try? NSRegularExpression(pattern: #"<!--SLOT:\{.*?\}-->"#) else {
+            return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+
+        let range = NSRange(text.startIndex..., in: text)
+        let stripped = regex.stringByReplacingMatches(in: text, range: range, withTemplate: "")
+        return stripped.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func clearPendingIntent() {
+        pendingIntent = nil
     }
 }

@@ -14,6 +14,17 @@ struct Phase2View: View {
                     budgetStep.tag(3)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                .toolbar {
+                    ToolbarItem(placement: .keyboard) {
+                        HStack {
+                            Spacer()
+                            Button("完成") {
+                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            }
+                            .fontWeight(.semibold)
+                        }
+                    }
+                }
             },
             backAction: viewModel.goBack,
             forwardAction: viewModel.advance,
@@ -41,21 +52,25 @@ struct Phase2View: View {
     }
 
     private var dietStep: some View {
-        VStack(spacing: 14) {
-            OptionCardGroup(options: viewModel.dietaryOptions, selections: $viewModel.selectedDietaryRestrictions)
-            VStack(alignment: .leading, spacing: 8) {
-                Text("其他饮食偏好 / 限制")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.textSecondary)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                OptionCardGroup(options: viewModel.dietaryOptions, selections: $viewModel.selectedDietaryRestrictions)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("补充说明（可选）")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.textSecondary)
 
-                TextField("比如乳糖不耐、夜宵偏好、素食", text: $viewModel.draft.dietaryRestrictionOther.bound)
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.textPrimary)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onboardingInputShell()
+                    TextField("比如乳糖不耐、夜宵偏好…", text: $viewModel.draft.dietaryRestrictionOther.bound)
+                        .font(.system(size: 18, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.textPrimary)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onboardingInputShell()
+                }
             }
+            .padding(.bottom, 24)
         }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var budgetStep: some View {

@@ -10,12 +10,13 @@ struct AgentContext {
     let currentDate: Date
     let pendingNudges: [Nudge]
     let profileGaps: [ProfileField]
+    var router: LLMRouter? = nil
 }
 
 @MainActor
 struct ConversationMemoryService {
-    private let maxMessageCount = 12
-    private let preservedRecentMessageCount = 8
+    private let maxMessageCount = 40
+    private let preservedRecentMessageCount = 40
 
     func loadOrCreateSession(modelContext: ModelContext, type: SessionType = .dailyChat) throws -> ConversationSession {
         let descriptor = FetchDescriptor<ConversationSession>(

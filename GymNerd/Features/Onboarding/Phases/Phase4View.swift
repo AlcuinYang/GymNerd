@@ -3,6 +3,7 @@ import SwiftUI
 struct Phase4View: View {
     @ObservedObject var viewModel: OnboardingViewModel
     @State private var input = ""
+    @State private var keyboardHeight: CGFloat = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -34,6 +35,7 @@ struct Phase4View: View {
                     }
                     .padding(24)
                 }
+                .scrollDismissesKeyboard(.interactively)
                 .onChange(of: viewModel.phase4Messages.count) { _, _ in
                     withAnimation {
                         proxy.scrollTo(viewModel.phase4Messages.count - 1, anchor: .bottom)
@@ -67,8 +69,20 @@ struct Phase4View: View {
                 }
                 .disabled(viewModel.isPhase4Streaming)
             }
-            .padding(20)
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+            .padding(.bottom, keyboardHeight > 0 ? keyboardHeight : 20)
             .background(.ultraThinMaterial)
+            .animation(.easeOut(duration: 0.25), value: keyboardHeight)
+        }
+        .keyboardDismissToolbar()
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
+            guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let newHeight = max(0, UIScreen.main.bounds.height - frame.minY)
+            withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = newHeight }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = 0 }
         }
         .task {
             await viewModel.startPhase4IfNeeded()

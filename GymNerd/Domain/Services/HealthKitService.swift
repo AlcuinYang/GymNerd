@@ -144,12 +144,23 @@ final class HealthKitService {
 
     func fetchRecentWorkouts(days: Int) async throws -> [WorkoutLog] {
 #if canImport(HealthKit)
+        try await fetchRecentHKWorkouts(days: days).map(workoutLog(from:))
+#else
+        return []
+#endif
+    }
+
+#if canImport(HealthKit)
+    func fetchRecentHKWorkouts(days: Int) async throws -> [HKWorkout] {
         let startDate = Calendar.current.date(byAdding: .day, value: -days, to: .now) ?? .now
         let predicate = HKQuery.predicateForSamples(withStart: startDate, end: .now)
-        let samples: [HKWorkout] = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[HKWorkout], Error>) in
-            let query = HKSampleQuery(sampleType: .workoutType(), predicate: predicate, limit: HKObjectQueryNoLimit, sortDescriptors: [
-                NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)
-            ]) { _, samples, error in
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[HKWorkout], Error>) in
+            let query = HKSampleQuery(
+                sampleType: .workoutType(),
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierEndDate, ascending: false)]
+            ) { _, samples, error in
                 if let error {
                     continuation.resume(throwing: error)
                     return
@@ -160,12 +171,49 @@ final class HealthKitService {
 
             healthStore.execute(query)
         }
-
-        return samples.map(workoutLog(from:))
-#else
-        return []
-#endif
     }
+
+    func fetchHeartRateSamples(during workout: HKWorkout) async throws -> [(date: Date, bpm: Double)] {
+        guard let hrType = HKQuantityType.quantityType(forIdentifier: .heartRate) else { return [] }
+        let predicate = HKQuery.predicateForSamples(
+            withStart: workout.startDate,
+            end: workout.endDate,
+            options: .strictStartDate
+        )
+        let samples: [HKQuantitySample] = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<[HKQuantitySample], Error>) in
+            let query = HKSampleQuery(
+                sampleType: hrType,
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: [NSSortDescriptor(key: HKSampleSortIdentifierStartDate, ascending: true)]
+            ) { _, samples, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+                continuation.resume(returning: (samples as? [HKQuantitySample]) ?? [])
+            }
+            healthStore.execute(query)
+        }
+
+        return samples.map {
+            (
+                date: $0.startDate,
+                bpm: $0.quantity.doubleValue(for: HKUnit.count().unitDivided(by: .minute()))
+            )
+        }
+    }
+
+    func fetchWorkoutMilestone(type: HKWorkoutActivityType, workout: HKWorkout) async throws -> (monthCount: Int, yearCount: Int) {
+        let calendar = Calendar.current
+        let monthStart = calendar.date(from: calendar.dateComponents([.year, .month], from: workout.endDate)) ?? workout.startDate
+        let yearStart = calendar.date(from: calendar.dateComponents([.year], from: workout.endDate)) ?? workout.startDate
+
+        async let monthCount = fetchWorkoutCount(type: type, start: monthStart, end: workout.endDate)
+        async let yearCount = fetchWorkoutCount(type: type, start: yearStart, end: workout.endDate)
+        return try await (monthCount, yearCount)
+    }
+#endif
 
     func fetchSleepHours(for date: Date) async throws -> Double? {
 #if canImport(HealthKit)
@@ -191,6 +239,31 @@ final class HealthKitService {
     func fetchActiveCalories(for date: Date) async throws -> Double? {
 #if canImport(HealthKit)
         return try await fetchStatisticsSum(identifier: .activeEnergyBurned, date: date, unit: .kilocalorie())
+#else
+        return nil
+#endif
+    }
+
+    /// 今日步数（从今天 00:00 到现在的累计）
+    func fetchTodayStepCount() async -> Int? {
+#if canImport(HealthKit)
+        guard let type = HKQuantityType.quantityType(forIdentifier: .stepCount) else { return nil }
+        let start = Calendar.current.startOfDay(for: Date())
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date())
+        let result = try? await fetchSum(type: type, predicate: predicate, unit: .count())
+        return result.map { Int($0) }
+#else
+        return nil
+#endif
+    }
+
+    /// 今日主动消耗热量（kcal）
+    func fetchTodayActiveCalories() async -> Double? {
+#if canImport(HealthKit)
+        guard let type = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned) else { return nil }
+        let start = Calendar.current.startOfDay(for: Date())
+        let predicate = HKQuery.predicateForSamples(withStart: start, end: Date())
+        return try? await fetchSum(type: type, predicate: predicate, unit: .kilocalorie())
 #else
         return nil
 #endif
@@ -229,19 +302,57 @@ final class HealthKitService {
 #if canImport(HealthKit)
         let startDate = Calendar.current.date(byAdding: .minute, value: -max(0, durationMin), to: date) ?? date
         let endDate = date
-        let energy = caloriesBurned.map {
-            HKQuantity(unit: .kilocalorie(), doubleValue: $0)
+        let configuration = HKWorkoutConfiguration()
+        configuration.activityType = hkWorkoutType(for: workoutType)
+
+        let builder = HKWorkoutBuilder(healthStore: healthStore, configuration: configuration, device: .local())
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            builder.beginCollection(withStart: startDate) { success, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if success {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: LLMError.invalidResponse("无法开始训练采集"))
+                }
+            }
         }
-        let workout = HKWorkout(
-            activityType: hkWorkoutType(for: workoutType),
-            start: startDate,
-            end: endDate,
-            workoutEvents: nil,
-            totalEnergyBurned: energy,
-            totalDistance: nil,
-            metadata: nil
-        )
-        try await save(sample: workout)
+
+        if let caloriesBurned,
+           let energyType = HKQuantityType.quantityType(forIdentifier: .activeEnergyBurned) {
+            let energySample = HKQuantitySample(
+                type: energyType,
+                quantity: HKQuantity(unit: .kilocalorie(), doubleValue: caloriesBurned),
+                start: startDate,
+                end: endDate
+            )
+            try await addSamples([energySample], to: builder)
+        }
+
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            builder.endCollection(withEnd: endDate) { success, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if success {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: LLMError.invalidResponse("无法结束训练采集"))
+                }
+            }
+        }
+
+        _ = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<HKWorkout, Error>) in
+            builder.finishWorkout { workout, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let workout {
+                    continuation.resume(returning: workout)
+                } else {
+                    continuation.resume(throwing: LLMError.invalidResponse("训练写入失败"))
+                }
+            }
+        }
 #endif
     }
 
@@ -288,6 +399,30 @@ final class HealthKitService {
 
 #if canImport(HealthKit)
 private extension HealthKitService {
+    func fetchWorkoutCount(type: HKWorkoutActivityType, start: Date, end: Date) async throws -> Int {
+        let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+            HKQuery.predicateForSamples(withStart: start, end: end),
+            HKQuery.predicateForWorkouts(with: type)
+        ])
+
+        return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int, Error>) in
+            let query = HKSampleQuery(
+                sampleType: .workoutType(),
+                predicate: predicate,
+                limit: HKObjectQueryNoLimit,
+                sortDescriptors: nil
+            ) { _, samples, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                    return
+                }
+
+                continuation.resume(returning: (samples as? [HKWorkout])?.count ?? 0)
+            }
+            healthStore.execute(query)
+        }
+    }
+
     func fetchAverageHeartRate(from start: Date, to end: Date) async throws -> Double? {
         guard let type = HKQuantityType.quantityType(forIdentifier: .heartRate) else { return nil }
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
@@ -353,6 +488,20 @@ private extension HealthKitService {
                     continuation.resume()
                 } else {
                     continuation.resume(throwing: LLMError.invalidResponse("HealthKit 写入失败"))
+                }
+            }
+        }
+    }
+
+    func addSamples(_ samples: [HKSample], to builder: HKWorkoutBuilder) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            builder.add(samples) { success, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if success {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: LLMError.invalidResponse("训练样本写入失败"))
                 }
             }
         }
@@ -445,6 +594,10 @@ private extension HealthKitService {
         let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start
         let predicate = HKQuery.predicateForSamples(withStart: start, end: end)
 
+        return try await fetchSum(type: type, predicate: predicate, unit: unit)
+    }
+
+    func fetchSum(type: HKQuantityType, predicate: NSPredicate, unit: HKUnit) async throws -> Double? {
         return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Double?, Error>) in
             let query = HKStatisticsQuery(quantityType: type, quantitySamplePredicate: predicate, options: .cumulativeSum) { _, statistics, error in
                 if let error {
@@ -461,7 +614,6 @@ private extension HealthKitService {
         guard let type = HKObjectType.categoryType(forIdentifier: .sleepAnalysis) else { return nil }
         let samples = try await fetchCategorySamples(type: type, days: days)
         let validValues: Set<Int> = [
-            HKCategoryValueSleepAnalysis.asleep.rawValue,
             HKCategoryValueSleepAnalysis.asleepCore.rawValue,
             HKCategoryValueSleepAnalysis.asleepDeep.rawValue,
             HKCategoryValueSleepAnalysis.asleepREM.rawValue,

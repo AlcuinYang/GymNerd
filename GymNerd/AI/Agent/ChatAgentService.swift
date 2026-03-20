@@ -21,6 +21,7 @@ struct ChatAgentService {
             LogWaterTool(),
             GetTodaySummaryTool(),
             GetRecentLogsTool(),
+            GetExerciseAlternativesTool(),
             GetActivePlanTool(),
             UpdatePlanMealTool(),
             GeneratePlanTool(),
@@ -35,7 +36,8 @@ struct ChatAgentService {
         userMessage: String,
         history: [ChatMessage],
         context: AgentContext,
-        router: LLMRouter?
+        router: LLMRouter?,
+        pendingIntent: PendingSlotIntent?
     ) -> AsyncThrowingStream<ChatAgentEvent, Error> {
         AsyncThrowingStream { continuation in
             Task {
@@ -50,6 +52,7 @@ struct ChatAgentService {
                             history: history,
                             context: context,
                             router: router,
+                            pendingIntent: pendingIntent,
                             continuation: continuation
                         )
                     } else {
@@ -76,6 +79,7 @@ struct ChatAgentService {
         history: [ChatMessage],
         context: AgentContext,
         router: LLMRouter,
+        pendingIntent: PendingSlotIntent?,
         continuation: AsyncThrowingStream<ChatAgentEvent, Error>.Continuation
     ) async throws {
         if router.primaryProvider?.supportsToolUse == true {
@@ -85,6 +89,7 @@ struct ChatAgentService {
                 history: history,
                 context: context,
                 router: router,
+                pendingIntent: pendingIntent,
                 continuation: continuation
             )
         } else {
@@ -94,6 +99,7 @@ struct ChatAgentService {
                 history: history,
                 context: context,
                 router: router,
+                pendingIntent: pendingIntent,
                 continuation: continuation
             )
         }
@@ -104,9 +110,15 @@ struct ChatAgentService {
         history: [ChatMessage],
         context: AgentContext,
         router: LLMRouter,
+        pendingIntent: PendingSlotIntent?,
         continuation: AsyncThrowingStream<ChatAgentEvent, Error>.Continuation
     ) async throws {
-        var messages = buildMessages(userMessage: userMessage, history: history, context: context)
+        var messages = buildMessages(
+            userMessage: userMessage,
+            history: history,
+            context: context,
+            pendingIntent: pendingIntent
+        )
         print("[ChatAgent/native] sending \(messages.count) messages to chatWithTools")
 
         for iteration in 0..<maxIterations {
@@ -185,9 +197,16 @@ struct ChatAgentService {
         history: [ChatMessage],
         context: AgentContext,
         router: LLMRouter,
+        pendingIntent: PendingSlotIntent?,
         continuation: AsyncThrowingStream<ChatAgentEvent, Error>.Continuation
     ) async throws {
-        let messages = buildMessages(userMessage: userMessage, history: history, context: context, forceJSONFallback: true)
+        let messages = buildMessages(
+            userMessage: userMessage,
+            history: history,
+            context: context,
+            forceJSONFallback: true,
+            pendingIntent: pendingIntent
+        )
         var rawResponse = ""
 
         for try await event in router.chat(messages: messages, config: ChatConfig(temperature: 0.2, maxTokens: 900, stream: true)) {
@@ -273,7 +292,8 @@ struct ChatAgentService {
         userMessage: String,
         history: [ChatMessage],
         context: AgentContext,
-        forceJSONFallback: Bool = false
+        forceJSONFallback: Bool = false,
+        pendingIntent: PendingSlotIntent? = nil
     ) -> [ChatMessage] {
         let toolDescriptions = tools.map { tool in
             "\(tool.name): \(tool.description)"
@@ -293,6 +313,31 @@ struct ChatAgentService {
         2. 查询类问题可直接回答，必要时调用工具获取实时数据。
         3. 工具返回后，再用自然中文给出结果。
         4. 不要编造不存在的记录或计划。
+        5. 【多轮补全规则】如果你在上一轮已获取了食物/训练/体重等核心信息，并向用户追问了某个缺失字段（如餐次类型、训练时长），用户本轮的回复就是对该字段的补充——此时必须立即综合对话历史调用对应工具完成记录，不得再重复询问已知信息。例如：上轮已知"200g牛肉"，本轮用户回复"午餐"，应立即调用 log_meal 传入 mealType=lunch、description="200g牛肉"及估算营养值。
+        6. 当你需要向用户追问工具的某个必填参数时，在自然语言问题末尾追加一行 HTML 注释标记，格式为：
+           <!--SLOT:{"tool":"log_meal","collected":{"description":"200g牛肉"},"missing":"mealType","question":"你吃的是哪一餐？"}-->
+           其中 collected 只填已知参数，missing 一次只填一个字段。
+        """
+
+        systemPrompt += """
+
+        器材与场地规则（必须遵守）：
+        1. 用户说"到健身房了"/"在家练"/"换地方练"时：
+           主动问"你目前在哪里训练？和之前设置的一样吗？"
+           确认后调用 update_user_profile(field: "trainingVenue", value: "commercial/homeGym/bodyweight")
+
+        2. 用户说"没有XX器械"/"换个动作"时：
+           先问："只改今天，还是以后都换掉？"
+           - 只改今天 → 口头建议替代动作，不调用工具修改 Plan
+           - 以后都换 → 调用 update_user_profile 更新器材 + 询问是否重新生成计划
+
+        3. 替代动作选择优先级：同肌群徒手动作 > 用现有器材的变式 > 其他
+
+        4. 用户说"我买了XX"/"新买的XX"时：
+           调用 update_user_profile(field: "availableEquipment", value: "器材rawValue", mode: "append")
+           回复："好的，已经把XX加入你的可用器材，下次生成计划会用上。"
+
+        5. 商业健身房场地下，不要询问"你有没有XX器械"，默认可用。
         """
 
         if forceJSONFallback {
@@ -305,7 +350,24 @@ struct ChatAgentService {
         }
 
         var messages = [ChatMessage(role: .system, content: systemPrompt)]
-        messages.append(contentsOf: history.suffix(10))
+        let trimmedHistory = Array(history.suffix(10))
+        let roleSequence = trimmedHistory.map(\.role.rawValue).joined(separator: ",")
+        NSLog("[ChatAgent] buildMessages historyTrimmedCount=\(trimmedHistory.count) roles=[\(roleSequence)]")
+        messages.append(contentsOf: trimmedHistory)
+        if let pendingIntent {
+            let collected = pendingIntent.collectedArgs
+                .sorted { $0.key < $1.key }
+                .map { "\($0.key)=\($0.value)" }
+                .joined(separator: ", ")
+            messages.append(.init(
+                role: .system,
+                content: """
+                [上下文] 你上一轮正在执行 \(pendingIntent.toolName)，已收集参数：\(collected)。
+                还缺 \(pendingIntent.missingSlot)（你问的是："\(pendingIntent.questionAsked)"）。
+                用户当前这条消息优先视为对该问题的回答，请直接补全参数后调用 \(pendingIntent.toolName)，不要重复询问已知信息。
+                """
+            ))
+        }
         messages.append(.init(role: .user, content: userMessage))
         return messages
     }

@@ -14,6 +14,17 @@ struct Phase3View: View {
                     injuryStep.tag(3)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
+                .toolbar {
+                    ToolbarItem(placement: .keyboard) {
+                        HStack {
+                            Spacer()
+                            Button("完成") {
+                                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                            }
+                            .fontWeight(.semibold)
+                        }
+                    }
+                }
             },
             backAction: viewModel.goBack,
             forwardAction: viewModel.advance,
@@ -30,13 +41,29 @@ struct Phase3View: View {
     }
 
     private var equipmentStep: some View {
-        OptionCardGroup(options: [
-            .init(value: Equipment.bodyweight, emoji: "🙌", label: "无器材", subtitle: nil),
-            .init(value: Equipment.dumbbells, emoji: "🏋️", label: "哑铃", subtitle: nil),
-            .init(value: Equipment.barbell, emoji: "🏗", label: "杠铃", subtitle: nil),
-            .init(value: Equipment.gym, emoji: "🏢", label: "商业健身房", subtitle: nil),
-            .init(value: Equipment.machine, emoji: "🧰", label: "家用训练架", subtitle: nil)
-        ], selections: $viewModel.selectedEquipment)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                OptionCardGroup(options: [
+                    .init(value: TrainingVenue.commercial, emoji: "🏢", label: "商业健身房", subtitle: "随便用什么器械"),
+                    .init(value: TrainingVenue.homeGym, emoji: "🏠", label: "居家有器材", subtitle: "哑铃弹力带等"),
+                    .init(value: TrainingVenue.bodyweight, emoji: "🙌", label: "徒手 / 户外", subtitle: "不需要任何器械")
+                ], selection: trainingVenueBinding)
+
+                if viewModel.draft.trainingVenue == .homeGym {
+                    OptionCardGroup(options: [
+                        .init(value: Equipment.dumbbells, emoji: "🏋️", label: "哑铃", subtitle: nil),
+                        .init(value: Equipment.resistanceBand, emoji: "🪢", label: "弹力带", subtitle: nil),
+                        .init(value: Equipment.kettlebell, emoji: "⚫", label: "壶铃", subtitle: nil),
+                        .init(value: Equipment.barbell, emoji: "🏗", label: "杠铃 + 架", subtitle: nil),
+                        .init(value: Equipment.pullupBar, emoji: "🧗", label: "单杠", subtitle: nil),
+                        .init(value: Equipment.treadmill, emoji: "🏃", label: "跑步机", subtitle: nil),
+                        .init(value: Equipment.machine, emoji: "🧰", label: "其他固定器械", subtitle: nil)
+                    ], selections: $viewModel.selectedEquipment)
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var scheduleStep: some View {
@@ -64,35 +91,54 @@ struct Phase3View: View {
     }
 
     private var injuryStep: some View {
-        VStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("伤病或限制")
-                    .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.textSecondary)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("伤病或限制")
+                        .font(.system(size: 14, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.textSecondary)
 
-            TextEditor(text: $viewModel.draft.injuriesOrLimitations.bound)
-                    .scrollContentBackground(.hidden)
-                    .frame(height: 180)
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Color.textPrimary)
-                    .onboardingInputShell()
-            }
+                    TextEditor(text: $viewModel.draft.injuriesOrLimitations.bound)
+                        .scrollContentBackground(.hidden)
+                        .frame(height: 180)
+                        .font(.system(size: 18, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color.textPrimary)
+                        .onboardingInputShell()
+                }
 
-            Button("没有") {
-                viewModel.draft.injuriesOrLimitations = nil
-                viewModel.advance()
+                Button("没有") {
+                    viewModel.draft.injuriesOrLimitations = nil
+                    viewModel.advance()
+                }
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(Color.textSecondary)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(Color.backgroundPrimary.opacity(0.96))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.84), lineWidth: 1)
+                )
             }
-            .font(.system(size: 15, weight: .semibold, design: .rounded))
-            .foregroundStyle(Color.textSecondary)
-            .padding(.horizontal, 18)
-            .padding(.vertical, 12)
-            .background(Color.backgroundPrimary.opacity(0.96))
-            .clipShape(Capsule())
-            .overlay(
-                Capsule()
-                    .strokeBorder(Color.white.opacity(0.84), lineWidth: 1)
-            )
         }
+        .scrollDismissesKeyboard(.interactively)
+    }
+
+    private var trainingVenueBinding: Binding<TrainingVenue?> {
+        Binding(
+            get: { viewModel.draft.trainingVenue },
+            set: { newValue in
+                let venue = newValue ?? .commercial
+                viewModel.draft.trainingVenue = venue
+                switch venue {
+                case .commercial, .bodyweight:
+                    viewModel.draft.availableEquipment = []
+                case .homeGym:
+                    break
+                }
+            }
+        )
     }
 
     private func stepperRow(title: String, value: Binding<Int>, range: ClosedRange<Int>? = nil, values: [Int]? = nil, suffix: String) -> some View {

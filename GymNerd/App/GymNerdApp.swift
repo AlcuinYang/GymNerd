@@ -20,6 +20,8 @@ private struct RootView: View {
     @Environment(\.modelContext) private var modelContext
     @EnvironmentObject private var appContainer: AppContainer
     @Query private var profiles: [UserProfile]
+    @State private var isBootstrappingProfile = false
+    @State private var bootstrapErrorMessage: String?
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -31,13 +33,7 @@ private struct RootView: View {
                         OnboardingView(profile: profile)
                     }
                 } else {
-                    SwiftUI.ProgressView()
-                        .task {
-                            guard profiles.isEmpty else { return }
-                            let profile = UserProfile()
-                            modelContext.insert(profile)
-                            try? modelContext.save()
-                        }
+                    bootstrapView
                 }
             }
 
@@ -63,6 +59,63 @@ private struct RootView: View {
             }
         }
         .animation(.snappy(duration: 0.28), value: appContainer.activeBanner?.id)
+        .task(id: profiles.count) {
+            await bootstrapProfileIfNeeded()
+        }
+    }
+
+    private var bootstrapView: some View {
+        VStack(spacing: .spacingMD) {
+            if isBootstrappingProfile {
+                SwiftUI.ProgressView()
+                    .controlSize(.large)
+                Text("正在初始化 GymNerd…")
+                    .foregroundStyle(Color.textSecondary)
+            } else if let errorMessage = bootstrapErrorMessage {
+                Text("启动失败")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Color.textPrimary)
+                Text(errorMessage)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(Color.textSecondary)
+                Button("重试") {
+                    bootstrapErrorMessage = nil
+                    Task { await bootstrapProfileIfNeeded(force: true) }
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                SwiftUI.ProgressView()
+                    .controlSize(.large)
+                Text("准备进入引导…")
+                    .foregroundStyle(Color.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.backgroundPrimary.ignoresSafeArea())
+    }
+
+    private func bootstrapProfileIfNeeded(force: Bool = false) async {
+        guard force || profiles.isEmpty else { return }
+        guard isBootstrappingProfile == false else { return }
+
+        isBootstrappingProfile = true
+        defer { isBootstrappingProfile = false }
+
+        do {
+            let descriptor = FetchDescriptor<UserProfile>()
+            if try modelContext.fetchCount(descriptor) > 0 {
+                bootstrapErrorMessage = nil
+                return
+            }
+
+            let profile = UserProfile()
+            modelContext.insert(profile)
+            try modelContext.save()
+            bootstrapErrorMessage = nil
+        } catch {
+            bootstrapErrorMessage = error.localizedDescription
+            appContainer.present(error: .invalidResponse("初始化用户资料失败：\(error.localizedDescription)"))
+        }
     }
 }
 
@@ -84,44 +137,142 @@ private struct MainTabView: View {
         }
         .toolbar(.hidden, for: .tabBar)
         .safeAreaInset(edge: .bottom) {
-            mainTabBar
+            Color.clear
+                .frame(height: AppTheme.floatingTabBarReservedInset)
         }
+        .overlay(alignment: .bottom) {
+            FloatingTabBar(selectedTab: $appContainer.selectedTab)
+        }
+        .ignoresSafeArea(.keyboard)
     }
+}
 
-    private var mainTabBar: some View {
-        HStack(spacing: .spacingSM) {
+private struct FloatingTabBar: View {
+    @Binding var selectedTab: AppTab
+    @Namespace private var selectionNamespace
+
+    var body: some View {
+        HStack(spacing: 6) {
             ForEach(TabBarItem.allCases) { item in
-                Button {
-                    guard appContainer.selectedTab != item.tab else { return }
+                FloatingTabBarButton(
+                    item: item,
+                    isSelected: selectedTab == item.tab,
+                    selectionNamespace: selectionNamespace
+                ) {
+                    guard selectedTab != item.tab else { return }
                     AppTheme.hapticSelection()
-                    appContainer.selectedTab = item.tab
-                } label: {
-                    VStack(spacing: 6) {
-                        Image(systemName: item.systemImage)
-                            .font(.system(size: item.tab == .chat ? 21 : 18, weight: .semibold))
-                            .foregroundStyle(appContainer.selectedTab == item.tab ? Color.brandPrimary : Color.textSecondary)
-                            .frame(width: 36, height: 28)
-                        Text(item.title)
-                            .font(.system(size: 11, weight: appContainer.selectedTab == item.tab ? .semibold : .medium))
-                            .foregroundStyle(appContainer.selectedTab == item.tab ? Color.brandPrimary : Color.textSecondary)
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.82)) {
+                        selectedTab = item.tab
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(
-                        RoundedRectangle(cornerRadius: .radiusLG, style: .continuous)
-                            .fill(appContainer.selectedTab == item.tab ? Color.brandLight : .clear)
-                    )
                 }
-                .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, .spacingMD)
-        .padding(.top, .spacingSM)
-        .padding(.bottom, .spacingSM)
-        .background(.ultraThinMaterial)
-        .overlay(alignment: .top) {
-            Divider()
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .background {
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay {
+                    Capsule(style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.42),
+                                    Color.white.opacity(0.08),
+                                    Color.brandLight.opacity(0.18)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                }
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.85),
+                                    Color.white.opacity(0.18)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            ),
+                            lineWidth: 0.9
+                        )
+                }
+                .overlay(alignment: .top) {
+                    Capsule(style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.46),
+                                    .clear
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .padding(.horizontal, 18)
+                        .padding(.top, 1)
+                        .frame(height: 24)
+                }
         }
+        .compositingGroup()
+        .shadow(color: Color.black.opacity(0.10), radius: 28, x: 0, y: 12)
+        .shadow(color: Color.brandPrimary.opacity(0.10), radius: 18, x: 0, y: 6)
+        .padding(.horizontal, .spacingLG)
+        .padding(.bottom, AppTheme.floatingTabBarBottomPadding)
+    }
+}
+
+private struct FloatingTabBarButton: View {
+    let item: TabBarItem
+    let isSelected: Bool
+    let selectionNamespace: Namespace.ID
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 4) {
+                Image(systemName: item.systemImage)
+                    .font(.system(size: item.iconSize, weight: isSelected ? .semibold : .medium))
+                    .symbolRenderingMode(.hierarchical)
+
+                Text(item.title)
+                    .font(.system(size: 11, weight: isSelected ? .semibold : .medium, design: .rounded))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(isSelected ? Color.brandPrimary : Color.textSecondary)
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+            .background {
+                if isSelected {
+                    Capsule(style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.86),
+                                    Color.brandLight.opacity(0.92),
+                                    Color.white.opacity(0.72)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.88), lineWidth: 0.9)
+                        }
+                        .shadow(color: Color.white.opacity(0.22), radius: 10, x: 0, y: 1)
+                        .shadow(color: Color.brandPrimary.opacity(0.16), radius: 16, x: 0, y: 6)
+                        .matchedGeometryEffect(id: "floating-tab-selection", in: selectionNamespace)
+                }
+            }
+            .contentShape(Rectangle())
+            .scaleEffect(isSelected ? 1 : 0.97)
+            .animation(.smooth(duration: 0.22), value: isSelected)
+        }
+        .buttonStyle(.plain)
     }
 }
 
@@ -161,6 +312,14 @@ private enum TabBarItem: CaseIterable, Identifiable {
         case .chat: "bubble.left.and.bubble.right.fill"
         case .progress: "chart.line.uptrend.xyaxis"
         case .settings: "person.crop.circle"
+        }
+    }
+
+    var iconSize: CGFloat {
+        switch self {
+        case .chat: 19
+        case .settings: 18
+        default: 17
         }
     }
 }

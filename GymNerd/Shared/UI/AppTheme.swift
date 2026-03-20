@@ -6,6 +6,8 @@ enum AppTheme {
     static let onboardingBackground = Color.backgroundSecondary
     static let cardCornerRadius: CGFloat = 20
     static let primaryButtonHeight: CGFloat = 52
+    static let floatingTabBarReservedInset: CGFloat = 112
+    static let floatingTabBarBottomPadding: CGFloat = 10
 
     // Taptic Engine 规范（见 DESIGN.md 10.1）
     static func hapticLight() {

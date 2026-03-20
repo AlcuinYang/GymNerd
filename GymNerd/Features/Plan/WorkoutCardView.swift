@@ -15,6 +15,7 @@ struct WorkoutCardView: View {
     @State private var showingTemporaryReplace = false
     @State private var tempWorkoutName = ""
     @State private var tempWorkoutDuration = "45"
+    @State private var checkedExercises: Set<Int> = []
 
     var body: some View {
         GNCard {
@@ -75,8 +76,30 @@ struct WorkoutCardView: View {
                             .foregroundStyle(Color.textSecondary)
                     }
                 } else {
-                    VStack(alignment: .leading, spacing: .spacingXS) {
-                        let visibleExercises = card.exercises.prefix(isExpanded ? card.exercises.count : 3)
+                    VStack(alignment: .leading, spacing: 6) {
+                        // Progress indicator
+                        if card.exercises.isEmpty == false && isInlineEditing == false {
+                            HStack(spacing: .spacingSM) {
+                                let total = card.exercises.count
+                                let done = checkedExercises.count
+                                Text("\(done) / \(total) 完成")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(done == total ? Color.positive : Color.textSecondary)
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color.backgroundSecondary).frame(height: 4)
+                                        Capsule()
+                                            .fill(Color.positive)
+                                            .frame(width: total > 0 ? geo.size.width * CGFloat(done) / CGFloat(total) : 0, height: 4)
+                                            .animation(.spring(response: 0.4), value: done)
+                                    }
+                                }
+                                .frame(height: 4)
+                            }
+                            .padding(.bottom, 4)
+                        }
+
+                        let visibleExercises = card.exercises.prefix(isExpanded ? card.exercises.count : card.exercises.count)
                         ForEach(Array(visibleExercises.enumerated()), id: \.offset) { index, exercise in
                             if isInlineEditing {
                                 HStack {
@@ -106,18 +129,26 @@ struct WorkoutCardView: View {
                                 }
                                 .textFieldStyle(.roundedBorder)
                             } else {
-                                Text("• \(exercise.name) \(exercise.sets)组 × \(exercise.reps)")
-                                    .foregroundStyle(Color.textPrimary)
-                            }
-                        }
-                        if card.exercises.count > 3 {
-                            Button(isExpanded ? "收起" : "展开全部 \(card.exercises.count) 个动作") {
-                                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                    isExpanded.toggle()
+                                let isDone = checkedExercises.contains(index)
+                                Button {
+                                    toggleExercise(index)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                                            .font(.system(size: 18))
+                                            .foregroundStyle(isDone ? Color.positive : Color.textSecondary)
+                                        Text("\(exercise.name)  \(exercise.sets)组 × \(exercise.reps)")
+                                            .font(.system(size: 15, weight: .medium))
+                                            .foregroundStyle(isDone ? Color.textSecondary : Color.textPrimary)
+                                            .strikethrough(isDone, color: Color.textSecondary)
+                                        Spacer()
+                                    }
+                                    .contentShape(Rectangle())
+                                    .padding(.vertical, 3)
                                 }
+                                .buttonStyle(.plain)
+                                .animation(.spring(response: 0.25), value: isDone)
                             }
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Color.brandPrimary)
                         }
                     }
 
@@ -219,6 +250,29 @@ struct WorkoutCardView: View {
                     showingDeleteAlert = true
                 } label: {
                     Label("删除", systemImage: "trash")
+                }
+            }
+        }
+    }
+
+    private func toggleExercise(_ index: Int) {
+        withAnimation(.spring(response: 0.25)) {
+            if checkedExercises.contains(index) {
+                checkedExercises.remove(index)
+                if card.isCompleted {
+                    card.isCompleted = false
+                    try? modelContext.save()
+                }
+            } else {
+                checkedExercises.insert(index)
+                if checkedExercises.count == card.exercises.count {
+                    // Small delay so the last checkmark animation plays first
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        withAnimation(.spring(response: 0.4)) {
+                            card.isCompleted = true
+                            try? modelContext.save()
+                        }
+                    }
                 }
             }
         }

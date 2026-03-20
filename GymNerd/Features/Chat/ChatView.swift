@@ -7,11 +7,19 @@ struct ChatView: View {
     @EnvironmentObject private var appContainer: AppContainer
     @StateObject private var viewModel = ChatViewModel()
     @FocusState private var isInputFocused: Bool
+    @State private var keyboardHeight: CGFloat = 0
+    @State private var safeAreaBottom: CGFloat = 0
+
+    private var composerBottomOffset: CGFloat {
+        AppTheme.floatingTabBarReservedInset - safeAreaBottom + .spacingSM
+    }
 
     var body: some View {
         NavigationStack {
             ZStack(alignment: .bottom) {
                 chatBackground
+                    .contentShape(Rectangle())
+                    .onTapGesture { isInputFocused = false }
 
                 VStack(spacing: .spacingMD) {
                     ScrollViewReader { proxy in
@@ -29,6 +37,8 @@ struct ChatView: View {
                                         }
                                     }
                                     .frame(maxWidth: .infinity)
+                                    .opacity(isInputFocused ? 0 : 1)
+                                    .animation(.easeOut(duration: 0.18), value: isInputFocused)
                                 } else {
                                     ForEach(viewModel.bubbles) { bubble in
                                         messageBubble(bubble)
@@ -45,11 +55,12 @@ struct ChatView: View {
                                     }
                                 }
 
-                                Color.clear.frame(height: 180).id("bottom")
+                                Color.clear.frame(height: 220).id("bottom")
                             }
                             .padding(.horizontal, .spacingLG)
                             .padding(.top, .spacingSM)
                         }
+                        .scrollDismissesKeyboard(.interactively)
                         .onChange(of: viewModel.bubbles.count) {
                             withAnimation(.snappy(duration: 0.28)) { proxy.scrollTo("bottom") }
                         }
@@ -59,12 +70,25 @@ struct ChatView: View {
                 }
                 .safeAreaPadding(.top, .spacingSM)
             }
+            .background(
+                GeometryReader { geo in
+                    Color.clear.onAppear { safeAreaBottom = geo.safeAreaInsets.bottom }
+                }
+            )
             .navigationTitle("对话")
             .toolbarTitleDisplayMode(.inline)
             .toolbarBackground(.hidden, for: .navigationBar)
             .task {
-                await viewModel.refresh(modelContext: modelContext)
+                await viewModel.refresh(modelContext: modelContext, router: appContainer.llmRouter)
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
+            guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+            let newHeight = max(0, UIScreen.main.bounds.height - frame.minY)
+            withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = newHeight }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = 0 }
         }
     }
 
@@ -89,6 +113,17 @@ struct ChatView: View {
                     .focused($isInputFocused)
                     .textFieldStyle(.plain)
                     .lineLimit(1...5)
+                    .submitLabel(.send)
+                    .onSubmit {
+                        isInputFocused = false
+                        Task {
+                            await viewModel.send(
+                                modelContext: modelContext,
+                                router: appContainer.llmRouter,
+                                appContainer: appContainer
+                            )
+                        }
+                    }
                     .font(.system(size: 18, weight: .medium))
                     .foregroundStyle(Color.textPrimary)
 
@@ -129,12 +164,19 @@ struct ChatView: View {
                     .allowsHitTesting(false)
             }
             .padding(.horizontal, .spacingLG)
-            .padding(.bottom, .spacingLG)
+            .padding(
+                .bottom,
+                keyboardHeight > 0
+                    ? max(.spacingLG, keyboardHeight - safeAreaBottom)
+                    : composerBottomOffset
+            )
+            .animation(.easeOut(duration: 0.25), value: keyboardHeight)
         }
     }
 
     private var sendButton: some View {
         Button {
+            isInputFocused = false
             Task {
                 await viewModel.send(
                     modelContext: modelContext,

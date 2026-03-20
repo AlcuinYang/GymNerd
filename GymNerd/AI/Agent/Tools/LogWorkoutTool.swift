@@ -5,10 +5,40 @@ import SwiftData
 struct LogWorkoutTool: AgentTool {
     let name = "log_workout"
     let description = "记录用户已完成的训练。"
-    let parametersSchema: [String: Any] = ["type": "object"]
+    let parametersSchema: [String: Any] = [
+        "type": "object",
+        "properties": [
+            "workoutType": [
+                "type": "string",
+                "enum": ["strength", "cardio", "flexibility", "sports", "other"],
+                "description": "训练类型"
+            ],
+            "durationMin": [
+                "type": "integer",
+                "description": "训练时长（分钟）"
+            ],
+            "caloriesBurned": [
+                "type": "number",
+                "description": "消耗热量（kcal，可选）"
+            ],
+            "notes": [
+                "type": "string",
+                "description": "备注，例如具体动作"
+            ]
+        ],
+        "required": ["workoutType", "durationMin"]
+    ]
 
     func execute(arguments: [String: Any], context: AgentContext) async throws -> ToolResult {
-        let type = WorkoutType(rawValue: arguments["workoutType"] as? String ?? "") ?? .strength
+        let rawType = arguments["workoutType"] as? String ?? ""
+        let type = switch rawType {
+        case "sports":
+            WorkoutType.sport
+        case "other":
+            WorkoutType.rest
+        default:
+            WorkoutType(rawValue: rawType) ?? .strength
+        }
         let duration = arguments["durationMin"] as? Int ?? Int(arguments["durationMin"] as? String ?? "") ?? 30
         let calories = arguments["caloriesBurned"] as? Double
         let workout = WorkoutLog(
