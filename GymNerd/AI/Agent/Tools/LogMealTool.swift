@@ -61,7 +61,7 @@ struct LogMealTool: AgentTool {
             userFacingCard: ActionCard(
                 type: .mealLogged,
                 title: "已记录\(mealType.displayName)",
-                detail: "\(description) · \(Int(calories)) kcal",
+                detail: calories > 0 ? "\(description) · \(Int(calories)) kcal" : description,
                 relatedId: UUID(),
                 canUndo: true,
                 undoAction: .meal(date: context.currentDate, mealType: mealType, description: description),

@@ -20,6 +20,7 @@ struct UserProfileDraft: Codable, Equatable {
     var availableEquipment: [Equipment] = []
     var trainingDaysPerWeek: Int?
     var sessionDurationMin: Int?
+    var preferredTrainingDays: [Weekday] = []
     var injuriesOrLimitations: String?
     var freeformNotes: String?
 }
@@ -38,7 +39,9 @@ enum OnboardingPrompts {
         3. 每轮只问 1 个问题，语气自然，不要连续追问。
         4. 如果用户表示“没了”“跳过”“不用了”等，礼貌结束，并单独输出特殊标记 <!--PHASE4_DONE-->。
         5. 只有在你确实从用户输入中提取到新的结构化信息时，才在回复末尾追加：
-           <!--PROFILE_UPDATE: {"freeformNotes":"...","injuriesOrLimitations":"..."} -->
+           <!--PROFILE_UPDATE: {"freeformNotes":"Q：你提的问题\nA：用户的回答","injuriesOrLimitations":"..."} -->
+           freeformNotes 必须以"Q：…\nA：…"问答对格式记录，每轮一对，多轮用换行拼接。
+           不得只写用户答案，必须带上对应的问题，否则上下文传递到计划生成阶段时会丢失语义。
         6. 不要解释这些 HTML 注释，也不要告诉用户你在输出隐藏标记。
         """
     }
@@ -245,7 +248,9 @@ enum OnboardingPrompts {
     private static func ageLabel(_ birthDate: Date?) -> String {
         guard let birthDate else { return "未填写" }
         let years = Calendar.current.dateComponents([.year], from: birthDate, to: .now).year ?? 0
-        return "\(max(0, years))岁"
+        // 年龄 < 5 说明用户把生日填成了最近的日期，视为无效
+        guard years >= 5 else { return "未填写（生日日期可能有误，请校准）" }
+        return "\(years)岁"
     }
 
     private static func numberLabel(_ value: Double?, suffix: String) -> String {

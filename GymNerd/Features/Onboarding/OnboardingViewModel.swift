@@ -64,7 +64,13 @@ final class OnboardingViewModel: ObservableObject {
     @Published var phase6StreamedText = ""
     @Published var phase6Error: String?
     @Published var isGeneratingPlan = false
-    @Published var targetDateSelection: TargetDatePreset?
+    @Published var targetDateSelection: TargetDatePreset? {
+        didSet {
+            if let preset = targetDateSelection {
+                draft.targetDate = Calendar.current.date(byAdding: .month, value: preset.months, to: .now)
+            }
+        }
+    }
 
     let healthKitService = HealthKitService()
 
@@ -113,7 +119,7 @@ final class OnboardingViewModel: ObservableObject {
     }
 
     var shouldAskTargetWeight: Bool {
-        draft.primaryGoal == .loseWeight || draft.primaryGoal == .gainMuscle
+        draft.primaryGoal == .loseWeight || draft.primaryGoal == .gainMuscle || draft.primaryGoal == .recomposition
     }
 
     var shouldAskTargetDate: Bool {
@@ -134,13 +140,12 @@ final class OnboardingViewModel: ObservableObject {
             case 7: shouldAskTargetDate == false || draft.targetDate != nil
             default: true
             }
-        case .phase2:
-            switch currentSubStep {
-            case 0: draft.occupation != nil
-            case 1: draft.cookingAbility != nil
-            case 2, 3: true
-            default: true
-            }
+        case .phase2, .phase2a:
+            draft.occupation != nil
+        case .phase2b:
+            draft.cookingAbility != nil
+        case .phase2c, .phase2d:
+            true
         case .phase3:
             switch currentSubStep {
             case 0: draft.trainingExperience != nil
@@ -152,7 +157,8 @@ final class OnboardingViewModel: ObservableObject {
                     draft.availableEquipment.isEmpty == false
                 }
             case 2: draft.trainingDaysPerWeek != nil && draft.sessionDurationMin != nil
-            case 3: true
+            case 3: draft.preferredTrainingDays.isEmpty == false
+            case 4: true
             default: true
             }
         default:
@@ -179,13 +185,20 @@ final class OnboardingViewModel: ObservableObject {
     }
 
     var phase2Title: String {
-        let titles = [
-            "你的职业 / 日常活动强度？",
-            "你的烹饪能力？",
-            "有哪些饮食偏好 / 限制？",
+        switch phase {
+        case .phase2:
+            "你的职业 / 日常活动强度？"
+        case .phase2a:
+            "你的职业 / 日常活动强度？"
+        case .phase2b:
+            "你的烹饪能力？"
+        case .phase2c:
+            "有哪些饮食偏好 / 限制？"
+        case .phase2d:
             "每天餐食预算大约是？"
-        ]
-        return titles[safe: currentSubStep] ?? titles.last ?? ""
+        default:
+            "你的职业 / 日常活动强度？"
+        }
     }
 
     var phase3Title: String {
@@ -193,6 +206,7 @@ final class OnboardingViewModel: ObservableObject {
             "你的训练经验？",
             "你目前在哪里训练？",
             "每周训练几天？每次多久？",
+            "你想在哪几天训练？",
             "有受伤或身体限制吗？"
         ]
         return titles[safe: currentSubStep] ?? titles.last ?? ""
@@ -207,7 +221,7 @@ final class OnboardingViewModel: ObservableObject {
         if self.modelContext == nil { self.modelContext = modelContext }
         if self.userProfile == nil {
             self.userProfile = profile
-            self.phase = profile.onboardingPhase
+            self.phase = profile.onboardingPhase == .phase2 ? .phase2a : profile.onboardingPhase
             clampCurrentSubStep()
             seedDraft(from: profile)
         }
@@ -216,8 +230,7 @@ final class OnboardingViewModel: ObservableObject {
     func totalSubSteps(for phase: OnboardingPhase) -> Int {
         switch phase {
         case .phase1: 8
-        case .phase2: 4
-        case .phase3: 4
+        case .phase3: 5
         default: 1
         }
     }
@@ -228,8 +241,11 @@ final class OnboardingViewModel: ObservableObject {
         case .phase0:
             phase = .phase1
             currentSubStep = 0
-        case .phase1, .phase2, .phase3:
+        case .phase1, .phase3:
             advanceWithinCurrentPhase()
+        case .phase2, .phase2a, .phase2b, .phase2c, .phase2d:
+            phase = nextPhase(after: phase)
+            currentSubStep = 0
         case .phase4, .phase5, .phase6:
             phase = nextPhase(after: phase)
             currentSubStep = 0
@@ -244,13 +260,16 @@ final class OnboardingViewModel: ObservableObject {
         switch phase {
         case .phase0:
             return
-        case .phase1, .phase2, .phase3:
+        case .phase1, .phase3:
             if currentSubStep > 0 {
                 currentSubStep -= 1
             } else {
                 phase = previousPhase(before: phase)
                 currentSubStep = max(totalSubSteps(for: phase) - 1, 0)
             }
+        case .phase2, .phase2a, .phase2b, .phase2c, .phase2d:
+            phase = previousPhase(before: phase)
+            currentSubStep = 0
         case .phase4, .phase5, .phase6, .phase7:
             phase = previousPhase(before: phase)
             currentSubStep = 0
@@ -280,6 +299,10 @@ final class OnboardingViewModel: ObservableObject {
             case 2:
                 draft.trainingDaysPerWeek = draft.trainingDaysPerWeek ?? 3
                 draft.sessionDurationMin = draft.sessionDurationMin ?? 60
+            case 3:
+                if draft.preferredTrainingDays.isEmpty {
+                    draft.preferredTrainingDays = defaultTrainingDays(for: draft.trainingDaysPerWeek ?? 3)
+                }
             default:
                 break
             }
@@ -462,6 +485,13 @@ final class OnboardingViewModel: ObservableObject {
             #endif
             generatedPlan = plan
             savedPlan = try persist(plan: plan, modelContext: modelContext)
+            // 用 analysis 字段作为展示文字，避免 streaming 深度计数失效时把 JSON 片段显示出来
+            let analysisText = plan.analysis.trimmingCharacters(in: .whitespacesAndNewlines)
+            if analysisText.isEmpty == false {
+                phase6StreamedText = analysisText
+            } else if phase6StreamedText.hasPrefix("{") || phase6StreamedText.hasPrefix(",") || phase6StreamedText.hasPrefix("[") {
+                phase6StreamedText = ""
+            }
         } catch {
             print("[PlanGen] ❌ Parse FAILED: \(error)")
             #if DEBUG
@@ -472,7 +502,8 @@ final class OnboardingViewModel: ObservableObject {
                 let fallback = makeFallbackPlan()
                 generatedPlan = fallback
                 savedPlan = try? persist(plan: fallback, modelContext: modelContext)
-                phase6StreamedText = phase6StreamedText.isEmpty ? "模型返回格式有误，已使用默认计划，可在计划页手动调整。" : phase6StreamedText
+                // 无条件覆盖 — 防止 streaming 把 JSON 片段留在 phase6StreamedText 里
+                phase6StreamedText = "模型返回格式有误，已使用基础计划作为起点，可在计划页调整。"
             }
         }
     }
@@ -489,8 +520,12 @@ final class OnboardingViewModel: ObservableObject {
     private func nextPhase(after phase: OnboardingPhase) -> OnboardingPhase {
         switch phase {
         case .phase0: .phase1
-        case .phase1: .phase2
-        case .phase2: .phase3
+        case .phase1: .phase2a
+        case .phase2: .phase2b
+        case .phase2a: .phase2b
+        case .phase2b: .phase2c
+        case .phase2c: .phase2d
+        case .phase2d: .phase3
         case .phase3: .phase4
         case .phase4: .phase5
         case .phase5: .phase6
@@ -502,7 +537,11 @@ final class OnboardingViewModel: ObservableObject {
         switch phase {
         case .phase0, .phase1: .phase0
         case .phase2: .phase1
-        case .phase3: .phase2
+        case .phase2a: .phase1
+        case .phase2b: .phase2a
+        case .phase2c: .phase2b
+        case .phase2d: .phase2c
+        case .phase3: .phase2d
         case .phase4: .phase3
         case .phase5: .phase4
         case .phase6: .phase5
@@ -673,11 +712,26 @@ final class OnboardingViewModel: ObservableObject {
             for try await event in router.chat(messages: messages, config: config) {
                 if case .text(let text) = event {
                     output += text
-                    // 只扫描新增的字符，定位 JSON 根级结束位置
+                    // 只扫描新增的字符，使用字符串感知的深度计数（忽略 JSON 字符串内的 {/}）
                     if jsonEndIndex == nil {
                         let start = scanCursor ?? output.startIndex
+                        var inString = false
+                        var escaping = false
                         for idx in output[start...].indices {
                             let char = output[idx]
+                            if escaping {
+                                escaping = false
+                                continue
+                            }
+                            if char == "\\" {
+                                escaping = true
+                                continue
+                            }
+                            if char == "\"" {
+                                inString.toggle()
+                                continue
+                            }
+                            if inString { continue }
                             if char == "{" { jsonDepth += 1 }
                             else if char == "}" {
                                 jsonDepth -= 1
@@ -689,11 +743,14 @@ final class OnboardingViewModel: ObservableObject {
                         }
                         scanCursor = output.endIndex
                     }
-                    // JSON 结束后才把中文简析实时展示给用户
+                    // JSON 结束后把中文简析实时展示给用户（仅做预览，parse 完成后会用 analysis 字段覆盖）
                     if let end = jsonEndIndex {
                         let afterJSON = String(output[output.index(after: end)...])
                             .trimmingCharacters(in: .whitespacesAndNewlines)
-                        if afterJSON.isEmpty == false {
+                        if afterJSON.isEmpty == false,
+                           afterJSON.hasPrefix("{") == false,
+                           afterJSON.hasPrefix(",") == false,
+                           afterJSON.hasPrefix("[") == false {
                             phase6StreamedText = afterJSON
                         }
                     }
@@ -716,9 +773,14 @@ final class OnboardingViewModel: ObservableObject {
         let decoder = JSONDecoder()
 
         // 策略1：优先解析首个根级 JSON 对象
-        if let data = repaired.data(using: .utf8),
-           let plan = try? decoder.decode(GeneratedPlanResponse.self, from: data) {
-            return plan
+        if let data = repaired.data(using: .utf8) {
+            if let plan = try? decoder.decode(GeneratedPlanResponse.self, from: data) {
+                return plan
+            }
+            #if DEBUG
+            do { _ = try decoder.decode(GeneratedPlanResponse.self, from: data) }
+            catch { NSLog("[PlanGen] Strategy1 decode error: \(error)") }
+            #endif
         }
 
         // 策略2：提取所有完整 JSON 块，从最后一个开始尝试
@@ -956,6 +1018,18 @@ final class OnboardingViewModel: ObservableObject {
         )
     }
 
+    func defaultTrainingDays(for count: Int) -> [Weekday] {
+        switch count {
+        case 1: return [.wednesday]
+        case 2: return [.monday, .thursday]
+        case 3: return [.monday, .wednesday, .friday]
+        case 4: return [.monday, .tuesday, .thursday, .friday]
+        case 5: return [.monday, .tuesday, .wednesday, .thursday, .friday]
+        case 6: return [.monday, .tuesday, .wednesday, .thursday, .friday, .saturday]
+        default: return Weekday.allCases
+        }
+    }
+
     private func applyDraft(to profile: UserProfile?) {
         guard let profile else { return }
         profile.nickname = draft.nickname ?? profile.nickname
@@ -974,6 +1048,12 @@ final class OnboardingViewModel: ObservableObject {
         profile.trainingDaysPerWeek = draft.trainingDaysPerWeek ?? profile.trainingDaysPerWeek
         profile.sessionDurationMin = draft.sessionDurationMin ?? profile.sessionDurationMin
         profile.injuriesOrLimitations = draft.injuriesOrLimitations ?? ""
+        if draft.preferredTrainingDays.isEmpty == false {
+            profile.preferredTrainingDays = draft.preferredTrainingDays
+        }
+        if let notes = draft.freeformNotes, notes.isEmpty == false {
+            profile.freeformNotes = notes
+        }
         profile.dietaryRestrictions = draft.dietaryRestrictions
         profile.updatedAt = .now
     }
@@ -995,6 +1075,8 @@ final class OnboardingViewModel: ObservableObject {
         draft.trainingDaysPerWeek = profile.trainingDaysPerWeek
         draft.sessionDurationMin = profile.sessionDurationMin
         draft.injuriesOrLimitations = profile.injuriesOrLimitations.isEmpty ? nil : profile.injuriesOrLimitations
+        draft.preferredTrainingDays = profile.preferredTrainingDays
+        draft.freeformNotes = profile.freeformNotes
         draft.dietaryRestrictions = profile.dietaryRestrictions
     }
 }

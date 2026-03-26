@@ -12,6 +12,7 @@ struct ContextBuilder {
         let workouts = (try? modelContext.fetch(FetchDescriptor<WorkoutLog>())) ?? []
         let hydration = (try? modelContext.fetch(FetchDescriptor<HydrationLog>())) ?? []
         let plans = (try? modelContext.fetch(FetchDescriptor<Plan>(sortBy: [SortDescriptor(\.generatedAt, order: .reverse)]))) ?? []
+        let memories = (try? modelContext.fetch(FetchDescriptor<AIMemoryEntry>(sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]))) ?? []
         let now = Date.now
         let calendar = Calendar.current
 
@@ -36,6 +37,7 @@ struct ContextBuilder {
             currentDate: now,
             pendingNudges: [],
             profileGaps: completenessService.missingFields(profile: profile),
+            memories: memories,
             router: router
         )
         let nudges = NudgeEngine().evaluate(context: base, currentHour: calendar.component(.hour, from: now))
@@ -47,6 +49,7 @@ struct ContextBuilder {
             currentDate: now,
             pendingNudges: nudges,
             profileGaps: completenessService.missingFields(profile: profile),
+            memories: memories,
             router: router
         )
     }
@@ -61,7 +64,31 @@ struct ContextBuilder {
         ]
 
         if let profile = context.userProfile {
-            sections.append("用户目标：\(profile.primaryGoal.displayName)")
+            // 基本信息
+            if profile.nickname.isEmpty == false {
+                sections.append("用户昵称：\(profile.nickname)")
+            }
+            let age = Calendar.current.dateComponents([.year], from: profile.birthDate, to: context.currentDate).year ?? 0
+            sections.append("用户年龄：\(age) 岁（权威，来自 Onboarding 出生日期，不因对话中的调侃/比喻而改变）")
+            sections.append("性别：\(profile.gender.displayName)")
+            sections.append("身高：\(Int(profile.heightCm)) cm")
+
+            // 目标
+            sections.append("主要目标：\(profile.primaryGoal.displayName)")
+            if let targetWeight = profile.targetWeightKg {
+                sections.append("目标体重：\(targetWeight.formatted(.number.precision(.fractionLength(1)))) kg")
+            }
+            if let targetDate = profile.targetDate {
+                let formatter = DateFormatter()
+                formatter.dateStyle = .medium
+                formatter.locale = Locale(identifier: "zh_CN")
+                sections.append("目标日期：\(formatter.string(from: targetDate))")
+            }
+
+            // 训练
+            sections.append("训练经验：\(profile.trainingExperience.displayName)")
+            sections.append("每周训练天数：\(profile.trainingDaysPerWeek) 天")
+            sections.append("每次训练时长：\(profile.sessionDurationMin) 分钟")
             sections.append("训练场地：\(profile.trainingVenue.displayName)")
             switch profile.trainingVenue {
             case .commercial:
@@ -72,6 +99,29 @@ struct ContextBuilder {
             case .bodyweight:
                 sections.append("器材：徒手，无额外器械")
             }
+            if profile.injuriesOrLimitations.isEmpty == false {
+                sections.append("伤病/限制：\(profile.injuriesOrLimitations)")
+            }
+
+            // 饮食
+            let restrictions = profile.dietaryRestrictions
+            if restrictions.isEmpty == false {
+                sections.append("饮食限制：\(restrictions.map(\.displayName).joined(separator: "、"))")
+            }
+            let cuisines = profile.cuisinePreferences
+            if cuisines.isEmpty == false {
+                sections.append("偏好菜系：\(cuisines.joined(separator: "、"))")
+            }
+            sections.append("烹饪能力：\(profile.cookingAbility.displayName)")
+            if let budget = profile.dailyBudget, budget > 0 {
+                sections.append("每日餐饮预算：\(Int(budget)) 元")
+            }
+
+            // 职业与生活
+            sections.append("职业类型：\(profile.occupation.displayName)")
+            sections.append("活动水平：\(profile.activityLevel.displayName)")
+
+            // HealthKit 数据
             if let sleep = profile.averageSleepHours7d {
                 sections.append("近 7 天平均睡眠：\(sleep.formatted(.number.precision(.fractionLength(1)))) 小时")
             }
@@ -87,6 +137,28 @@ struct ContextBuilder {
             if let workoutCount = profile.workoutCount14d, workoutCount > 0 {
                 sections.append("近 14 天训练次数：\(workoutCount)")
             }
+        }
+
+        // AI 动态记忆（store_memory 工具写入，按分类分组展示）
+        if context.memories.isEmpty == false {
+            let grouped = Dictionary(grouping: context.memories, by: \.category)
+            let categoryOrder = ["pr", "preference", "health", "lifestyle", "goal", "note"]
+            var memoryLines = ["--- AI 记忆（历史对话中学到的事实）---"]
+            for cat in categoryOrder {
+                guard let entries = grouped[cat], entries.isEmpty == false else { continue }
+                let label = entries[0].categoryDisplayName
+                for entry in entries {
+                    let ctxSuffix = entry.context.map { "（\($0)）" } ?? ""
+                    memoryLines.append("[\(label)] \(entry.key): \(entry.value)\(ctxSuffix)")
+                }
+            }
+            // 捡漏：不在预设分类中的条目
+            let knownCats = Set(categoryOrder)
+            for entry in context.memories where knownCats.contains(entry.category) == false {
+                memoryLines.append("[备注] \(entry.key): \(entry.value)")
+            }
+            memoryLines.append("---")
+            sections.append(memoryLines.joined(separator: "\n"))
         }
 
         if context.pendingNudges.isEmpty == false {

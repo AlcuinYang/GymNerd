@@ -25,6 +25,8 @@ final class UserProfile {
     var trainingDaysPerWeek: Int
     var sessionDurationMin: Int
     var injuriesOrLimitations: String
+    var freeformNotes: String?
+    var preferredTrainingDaysData: Data
     var onboardingCompleted: Bool
     var onboardingPhase: OnboardingPhase
     var dailyWaterGoalMl: Int
@@ -51,6 +53,11 @@ final class UserProfile {
     var cuisinePreferences: [String] {
         get { ModelValueCoder.decode([String].self, from: cuisinePreferencesData, fallback: []) }
         set { cuisinePreferencesData = ModelValueCoder.encode(newValue) }
+    }
+
+    var preferredTrainingDays: [Weekday] {
+        get { ModelValueCoder.decode([Weekday].self, from: preferredTrainingDaysData, fallback: []) }
+        set { preferredTrainingDaysData = ModelValueCoder.encode(newValue) }
     }
 
     @Transient
@@ -95,6 +102,7 @@ final class UserProfile {
         availableEquipment: [Equipment] = [],
         trainingDaysPerWeek: Int = 3,
         sessionDurationMin: Int = 60,
+        preferredTrainingDays: [Weekday] = [],
         injuriesOrLimitations: String = "",
         onboardingCompleted: Bool = false,
         onboardingPhase: OnboardingPhase = .phase0,
@@ -137,6 +145,7 @@ final class UserProfile {
         )
         self.trainingDaysPerWeek = trainingDaysPerWeek
         self.sessionDurationMin = sessionDurationMin
+        self.preferredTrainingDaysData = ModelValueCoder.encode(preferredTrainingDays)
         self.injuriesOrLimitations = injuriesOrLimitations
         self.onboardingCompleted = onboardingCompleted
         self.onboardingPhase = onboardingPhase

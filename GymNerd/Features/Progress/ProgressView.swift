@@ -66,6 +66,7 @@ struct ProgressView: View {
                 .padding(.horizontal, .spacingLG)
                 .padding(.vertical, .spacingLG)
             }
+            .toolbar(.hidden, for: .tabBar)
             .background(backgroundView)
             .navigationTitle("进度")
             .toolbarTitleDisplayMode(.inline)
@@ -108,7 +109,7 @@ struct ProgressView: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(selectedTab == tab ? .white : Color.textPrimary)
                                 .padding(.horizontal, .spacingLG)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, .spacingSM)
                                 .background(
                                     selectedTab == tab
                                     ? LinearGradient(

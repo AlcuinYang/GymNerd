@@ -53,7 +53,7 @@ struct Phase2View: View {
 
     private var dietStep: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
+            VStack(spacing: .spacingMD) {
                 OptionCardGroup(options: viewModel.dietaryOptions, selections: $viewModel.selectedDietaryRestrictions)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("补充说明（可选）")
@@ -68,7 +68,7 @@ struct Phase2View: View {
                         .onboardingInputShell()
                 }
             }
-            .padding(.bottom, 24)
+            .padding(.bottom, .spacing2XL)
         }
         .scrollDismissesKeyboard(.interactively)
     }

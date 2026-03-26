@@ -47,6 +47,13 @@ struct ActionCard: Identifiable, Equatable {
         case metric(date: Date, weightKg: Double?, bodyFatPercent: Double?)
         case water(date: Date, amountMl: Int)
         case planMeal(cardId: UUID, previousTitle: String, previousCalories: Double?)
+        case planWorkout(
+            cardId: UUID,
+            previousTitle: String,
+            previousWorkoutType: WorkoutType,
+            previousDurationMin: Int,
+            previousNotes: String
+        )
     }
 }
 

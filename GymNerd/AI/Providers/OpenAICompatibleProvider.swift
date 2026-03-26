@@ -113,7 +113,8 @@ final class OpenAICompatibleProvider: LLMProvider {
                         tools: tools?.map { ChatToolDefinition(from: $0) }
                     )
 
-                    let request = try makeRequest(path: "chat/completions", body: payload)
+                    let timeout: TimeInterval = config.stream ? 60 : 180
+                    let request = try makeRequest(path: "chat/completions", body: payload, timeout: timeout)
                     NSLog("[OpenAI] → POST \(request.url?.absoluteString ?? "nil")")
                     let (bytes, response) = try await urlSession.bytes(for: request)
                     if let http = response as? HTTPURLResponse {
@@ -194,9 +195,9 @@ final class OpenAICompatibleProvider: LLMProvider {
         }
     }
 
-    private func makeRequest<T: Encodable>(path: String, body: T) throws -> URLRequest {
+    private func makeRequest<T: Encodable>(path: String, body: T, timeout: TimeInterval = 60) throws -> URLRequest {
         let endpoint = baseURL.appendingPathComponent(path)
-        var request = URLRequest(url: endpoint)
+        var request = URLRequest(url: endpoint, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if apiKey.isEmpty == false {

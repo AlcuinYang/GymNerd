@@ -25,7 +25,7 @@ struct ChatView: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             VStack(spacing: .spacingLG) {
-                                if viewModel.bubbles.isEmpty {
+                                if viewModel.hasBubbles == false {
                                     WelcomeMenuView(items: viewModel.quickActions) { action in
                                         Task {
                                             await viewModel.apply(
@@ -40,19 +40,26 @@ struct ChatView: View {
                                     .opacity(isInputFocused ? 0 : 1)
                                     .animation(.easeOut(duration: 0.18), value: isInputFocused)
                                 } else {
-                                    ForEach(viewModel.bubbles) { bubble in
-                                        messageBubble(bubble)
-                                            .id(bubble.id)
+                                    ForEach(viewModel.items) { item in
+                                        switch item {
+                                        case .bubble(let bubble):
+                                            messageBubble(bubble)
+                                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                        case .card(let card):
+                                            ActionCardView(
+                                                card: card,
+                                                onUndo: { viewModel.undo(card: card, modelContext: modelContext) },
+                                                onEdit: { viewModel.edit(card: card) }
+                                            )
                                             .transition(.move(edge: .bottom).combined(with: .opacity))
+                                        }
                                     }
+                                }
 
-                                    ForEach(viewModel.actionCards) { card in
-                                        ActionCardView(
-                                            card: card,
-                                            onUndo: { viewModel.undo(card: card, modelContext: modelContext) },
-                                            onEdit: { viewModel.edit(card: card) }
-                                        )
-                                    }
+                                if viewModel.isGeneratingPlan {
+                                    FitnessTipBannerView()
+                                        .padding(.horizontal, .spacingXS)
+                                        .transition(.move(edge: .bottom).combined(with: .opacity))
                                 }
 
                                 Color.clear.frame(height: 220).id("bottom")
@@ -61,7 +68,10 @@ struct ChatView: View {
                             .padding(.top, .spacingSM)
                         }
                         .scrollDismissesKeyboard(.interactively)
-                        .onChange(of: viewModel.bubbles.count) {
+                        .onChange(of: viewModel.items.count) {
+                            withAnimation(.snappy(duration: 0.28)) { proxy.scrollTo("bottom") }
+                        }
+                        .onChange(of: viewModel.isGeneratingPlan) {
                             withAnimation(.snappy(duration: 0.28)) { proxy.scrollTo("bottom") }
                         }
                     }
@@ -70,6 +80,7 @@ struct ChatView: View {
                 }
                 .safeAreaPadding(.top, .spacingSM)
             }
+            .toolbar(.hidden, for: .tabBar)
             .background(
                 GeometryReader { geo in
                     Color.clear.onAppear { safeAreaBottom = geo.safeAreaInsets.bottom }
@@ -94,7 +105,7 @@ struct ChatView: View {
 
     private var composerDock: some View {
         VStack(spacing: 12) {
-            if viewModel.bubbles.isEmpty == false {
+            if viewModel.hasBubbles {
                 QuickActionBarView(actions: viewModel.quickActions) { action in
                     Task {
                         await viewModel.apply(
@@ -108,8 +119,8 @@ struct ChatView: View {
                 .padding(.horizontal, .spacingLG)
             }
 
-            VStack(alignment: .leading, spacing: 14) {
-                TextField(viewModel.bubbles.isEmpty ? "有问题尽管问 GymNerd AI" : "继续聊，或直接记录今天的饮食和训练", text: $viewModel.inputText, axis: .vertical)
+            HStack(alignment: .center, spacing: .spacingMD) {
+                TextField(viewModel.hasBubbles ? "继续聊，或直接记录今天的饮食和训练" : "有问题尽管问 GymNerd AI", text: $viewModel.inputText, axis: .vertical)
                     .focused($isInputFocused)
                     .textFieldStyle(.plain)
                     .lineLimit(1...5)
@@ -124,30 +135,41 @@ struct ChatView: View {
                             )
                         }
                     }
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Color.textPrimary)
+                    .onChange(of: viewModel.inputText) { _, newValue in
+                        guard newValue.hasSuffix("\n") else { return }
+                        let trimmed = String(newValue.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard trimmed.isEmpty == false else {
+                            viewModel.inputText = trimmed
+                            return
+                        }
+                        viewModel.inputText = trimmed
+                        isInputFocused = false
+                        Task {
+                            await viewModel.send(
+                                modelContext: modelContext,
+                                router: appContainer.llmRouter,
+                                appContainer: appContainer
+                            )
+                        }
+                    }
 
-                HStack(spacing: 10) {
-                    inputPill(systemImage: "bubble.left.and.bubble.right", title: "对话")
-                    inputPill(systemImage: "sparkles", title: "AI 记录")
-                    Spacer()
-                    circleAction(symbol: "plus")
-                    sendButton
-                }
+                sendButton
             }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 18)
+            .padding(.horizontal, .spacingLG)
+            .padding(.vertical, .spacingSM)
             .background(
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                RoundedRectangle(cornerRadius: .radiusFull, style: .continuous)
                     .fill(.ultraThinMaterial)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                RoundedRectangle(cornerRadius: .radiusFull, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.82), lineWidth: 1)
             )
             .shadow(color: Color.black.opacity(0.06), radius: 20, x: 0, y: 10)
             .overlay(alignment: .bottomLeading) {
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                RoundedRectangle(cornerRadius: .radiusFull, style: .continuous)
                     .fill(
                         LinearGradient(
                             colors: [
@@ -208,40 +230,6 @@ struct ChatView: View {
         }
         .disabled(viewModel.isSending)
         .opacity(viewModel.isSending ? 0.55 : 1)
-    }
-
-    private func inputPill(systemImage: String, title: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .semibold))
-            Text(title)
-                .font(.system(size: 14, weight: .medium))
-        }
-        .foregroundStyle(Color.textPrimary)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(Color.backgroundPrimary.opacity(0.86))
-        .clipShape(Capsule())
-        .overlay(
-            Capsule()
-                .strokeBorder(Color.white.opacity(0.78), lineWidth: 1)
-        )
-    }
-
-    private func circleAction(symbol: String) -> some View {
-        Button {} label: {
-            Image(systemName: symbol)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Color.textPrimary)
-                .frame(width: 42, height: 42)
-                .background(Color.backgroundPrimary.opacity(0.86))
-                .clipShape(Circle())
-                .overlay(
-                    Circle()
-                        .strokeBorder(Color.white.opacity(0.8), lineWidth: 1)
-                )
-        }
-        .buttonStyle(.plain)
     }
 
     private func messageBubble(_ bubble: ChatViewModel.Bubble) -> some View {

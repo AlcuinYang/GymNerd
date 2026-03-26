@@ -179,6 +179,7 @@ struct MealCardView: View {
         }
         .contentShape(Rectangle())
         .onLongPressGesture {
+            AppTheme.hapticRigid()
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                 isInlineEditing.toggle()
             }

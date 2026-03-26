@@ -88,6 +88,7 @@ struct PlanView: View {
                     }
                 }
             }
+            .toolbar(.hidden, for: .tabBar)
             .background(Color.backgroundSecondary.ignoresSafeArea())
             .navigationTitle("计划")
             .toolbarTitleDisplayMode(.inline)
@@ -199,6 +200,7 @@ struct PlanView: View {
             HStack(spacing: .spacingSM) {
                 ForEach(Weekday.allCases, id: \.self) { weekday in
                     Button {
+                        AppTheme.hapticMedium()
                         selectedWeekday = weekday
                     } label: {
                         VStack(spacing: .spacingXS) {

@@ -11,18 +11,38 @@ final class ChatViewModel: ObservableObject {
         var text: String
     }
 
-    @Published var bubbles: [Bubble] = []
-    @Published var actionCards: [ActionCard] = []
+    enum Item: Identifiable, Equatable {
+        case bubble(Bubble)
+        case card(ActionCard)
+
+        var id: UUID {
+            switch self {
+            case .bubble(let b): b.id
+            case .card(let c): c.id
+            }
+        }
+    }
+
+    @Published var items: [Item] = []
     @Published var inputText = ""
     @Published var nudges: [Nudge] = []
     @Published var quickActions: [QuickAction] = []
     @Published var pendingIntent: PendingSlotIntent?
     @Published var isSending = false
+    @Published var isGeneratingPlan = false
 
     private let chatService = ChatAgentService()
     private let contextBuilder = ContextBuilder()
     private let memoryService = ConversationMemoryService()
     private var hasLoadedPersistedConversation = false
+    // 缓存当前会话，避免每次 send() 重新 fetch 导致 SwiftData 谓词失败时创建新会话
+    private var cachedSession: ConversationSession?
+
+    // MARK: - Computed helpers
+
+    var hasBubbles: Bool {
+        items.contains { if case .bubble = $0 { return true }; return false }
+    }
 
     func refresh(modelContext: ModelContext, router: LLMRouter? = nil) async {
         restoreConversationIfNeeded(modelContext: modelContext)
@@ -41,15 +61,19 @@ final class ChatViewModel: ObservableObject {
         let message = (text ?? inputText).trimmingCharacters(in: .whitespacesAndNewlines)
         guard message.isEmpty == false else { return }
         inputText = ""
-        bubbles.append(Bubble(role: .user, text: message))
+        items.append(.bubble(Bubble(role: .user, text: message)))
         #if DEBUG
         DebugLogger.shared.log(.chatTurn(role: "user", content: message))
         #endif
-        bubbles.append(Bubble(role: .assistant, text: ""))
+        items.append(.bubble(Bubble(role: .assistant, text: "")))
         isSending = true
 
         let context = await contextBuilder.buildContext(modelContext: modelContext, router: router)
-        let session = try? memoryService.loadOrCreateSession(modelContext: modelContext)
+        // 优先使用缓存的会话，避免每次 fetch 时 SwiftData 谓词失败导致新建空会话
+        if cachedSession == nil {
+            cachedSession = try? memoryService.loadOrCreateSession(modelContext: modelContext)
+        }
+        let session = cachedSession
         let history: [ChatMessage]
         if let session {
             history = await memoryService.preparedHistory(for: session, router: router)
@@ -72,45 +96,54 @@ final class ChatViewModel: ObservableObject {
                 switch event {
                 case .textDelta(let delta):
                     assistantRawText += delta
-                    bubbles[bubbles.count - 1].text += delta
+                    updateLastAssistantBubble { $0.text += delta }
                 case .actionCard(let card):
-                    actionCards.append(card)
+                    isGeneratingPlan = false
+                    items.append(.card(card))
                     didCompleteToolCall = true
                     clearPendingIntent()
+                case .generatingPlan:
+                    isGeneratingPlan = true
                 case .done:
                     break
                 }
             }
 
-            let cleanedAssistantText = stripPendingIntentMarker(from: bubbles[bubbles.count - 1].text)
-            bubbles[bubbles.count - 1].text = cleanedAssistantText
-            #if DEBUG
-            DebugLogger.shared.log(.chatTurn(role: "assistant", content: cleanedAssistantText))
-            #endif
+            updateLastAssistantBubble { bubble in
+                let cleaned = self.stripPendingIntentMarker(from: bubble.text)
+                bubble.text = cleaned
+                #if DEBUG
+                DebugLogger.shared.log(.chatTurn(role: "assistant", content: cleaned))
+                #endif
+            }
 
             if didCompleteToolCall == false {
                 pendingIntent = extractPendingIntent(from: assistantRawText)
             }
         } catch let llmError as LLMError {
             print("[ChatViewModel] LLMError: \(llmError)")
-            bubbles.removeLast()
+            // 移除末尾的空 assistant bubble
+            if case .bubble(let b) = items.last, b.role == .assistant {
+                items.removeLast()
+            }
             appContainer?.present(error: llmError)
         } catch {
-            bubbles[bubbles.count - 1].text = "处理失败：\(error.localizedDescription)"
+            updateLastAssistantBubble { $0.text = "处理失败：\(error.localizedDescription)" }
         }
 
-        if
-            let session,
-            let assistantMessage = bubbles.last.flatMap({ $0.role == .assistant ? $0.text : nil })
-        {
-            memoryService.appendTurn(
-                session: session,
-                userMessage: message,
-                assistantMessage: assistantMessage
-            )
+        if let session {
+            let assistantMessage = lastAssistantText()
+            if let assistantMessage {
+                memoryService.appendTurn(
+                    session: session,
+                    userMessage: message,
+                    assistantMessage: assistantMessage
+                )
+            }
         }
 
         await refresh(modelContext: modelContext, router: router)
+        isGeneratingPlan = false
         isSending = false
     }
 
@@ -172,10 +205,19 @@ final class ChatViewModel: ObservableObject {
                 mealCard.title = previousTitle
                 mealCard.targetCalories = previousCalories ?? mealCard.targetCalories
             }
+        case .planWorkout(let cardId, let previousTitle, let previousWorkoutType, let previousDurationMin, let previousNotes):
+            let plans = (try? modelContext.fetch(FetchDescriptor<Plan>())) ?? []
+            if let workoutCard = plans.flatMap(\.workoutCards).first(where: { $0.id == cardId }) {
+                workoutCard.sessionTitle = previousTitle
+                workoutCard.workoutType = previousWorkoutType
+                workoutCard.plannedDurationMin = previousDurationMin
+                workoutCard.notes = previousNotes
+                workoutCard.isRestDay = previousWorkoutType == .rest
+            }
         }
 
         try? modelContext.save()
-        actionCards.removeAll { $0.id == card.id }
+        items.removeAll { if case .card(let c) = $0 { return c.id == card.id }; return false }
     }
 
     func edit(card: ActionCard) {
@@ -186,19 +228,43 @@ final class ChatViewModel: ObservableObject {
         guard hasLoadedPersistedConversation == false else { return }
         hasLoadedPersistedConversation = true
 
-        guard let session = try? memoryService.loadOrCreateSession(modelContext: modelContext) else { return }
+        let session = try? memoryService.loadOrCreateSession(modelContext: modelContext)
+        cachedSession = session  // 缓存起来，send() 直接复用同一个对象
+        guard let session else { return }
         NSLog("[ChatViewModel] restoring persisted session messages=\(session.messages.count)")
 
-        bubbles = session.messages.compactMap { message in
+        items = session.messages.compactMap { message in
             switch message.role {
             case .user:
-                Bubble(role: .user, text: message.content)
+                    .bubble(Bubble(role: .user, text: message.content))
             case .assistant:
-                Bubble(role: .assistant, text: message.content)
+                    .bubble(Bubble(role: .assistant, text: message.content))
             default:
                 nil
             }
         }
+    }
+
+    // MARK: - Private helpers
+
+    private func updateLastAssistantBubble(_ update: (inout Bubble) -> Void) {
+        guard let idx = items.indices.reversed().first(where: {
+            if case .bubble(let b) = items[$0] { return b.role == .assistant }
+            return false
+        }) else { return }
+        if case .bubble(var b) = items[idx] {
+            update(&b)
+            items[idx] = .bubble(b)
+        }
+    }
+
+    private func lastAssistantText() -> String? {
+        for item in items.reversed() {
+            if case .bubble(let b) = item, b.role == .assistant {
+                return b.text.isEmpty ? nil : b.text
+            }
+        }
+        return nil
     }
 
     private func extractPendingIntent(from text: String) -> PendingSlotIntent? {

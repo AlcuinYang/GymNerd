@@ -27,7 +27,7 @@ struct OptionCardGroup<Value: Hashable>: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: .spacingMD) {
             ForEach(options) { option in
                 Button {
                     withAnimation(.spring(response: 0.24, dampingFraction: 0.82)) {
@@ -120,11 +120,11 @@ private struct OptionCard: View {
         .padding(.vertical, 18)
         .background(isSelected ? Color.brandLight.opacity(0.92) : Color.backgroundPrimary.opacity(0.96))
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: .radiusXXL, style: .continuous)
                 .stroke(isSelected ? Color.brandPrimary.opacity(0.34) : Color.white.opacity(0.84), lineWidth: isSelected ? 1.4 : 1)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: .radiusXXL, style: .continuous)
                 .fill(
                     LinearGradient(
                         colors: isSelected ? [Color.white.opacity(0.16), .clear] : [Color.white.opacity(0.12), .clear],
@@ -133,7 +133,7 @@ private struct OptionCard: View {
                     )
                 )
         )
-        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: .radiusXXL, style: .continuous))
         .shadow(color: Color.brandPrimary.opacity(isSelected ? 0.1 : 0.05), radius: isSelected ? 18 : 12, x: 0, y: 6)
         .scaleEffect(isSelected ? 0.985 : 1)
     }

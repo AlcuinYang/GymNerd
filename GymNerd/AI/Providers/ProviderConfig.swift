@@ -68,7 +68,7 @@ extension ProviderConfig {
                 name: "Doubao",
                 baseURL: URL(string: "https://ark.cn-beijing.volces.com/api/v3")!,
                 apiKey: "",
-                model: "doubao-pro-32k",
+                model: "doubao-seed-2-0-lite-260215",
                 visionModel: nil,
                 supportsToolUse: true,
                 supportsVision: false

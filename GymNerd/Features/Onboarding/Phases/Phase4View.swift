@@ -17,6 +17,8 @@ struct Phase4View: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 12)
+            .contentShape(Rectangle())
+            .onTapGesture { dismissKeyboard() }
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -53,29 +55,35 @@ struct Phase4View: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
-            HStack(spacing: 12) {
-                TextField("补充一点你希望 AI 知道的事", text: $input, axis: .vertical)
-                    .textFieldStyle(.roundedBorder)
-                    .lineLimit(1...4)
+            HStack(spacing: .spacingMD) {
+                TextField("随便说...", text: $input, axis: .vertical)
+                    .lineLimit(1...5)
+                    .font(.body)
+                    .foregroundStyle(.primary)
                 Button {
-                    let message = input.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard message.isEmpty == false else { return }
-                    input = ""
-                    viewModel.sendPhase4Message(message)
+                    send()
                 } label: {
                     Image(systemName: "arrow.up.circle.fill")
-                        .font(.system(size: 34))
-                        .foregroundStyle(Color.brandPrimary)
+                        .font(.system(size: 28))
+                        .foregroundStyle(trimmedInput.isEmpty ? AnyShapeStyle(.tertiary) : AnyShapeStyle(Color.brandPrimary))
                 }
-                .disabled(viewModel.isPhase4Streaming)
+                .disabled(trimmedInput.isEmpty || viewModel.isPhase4Streaming)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
-            .padding(.bottom, keyboardHeight > 0 ? keyboardHeight : 20)
+            .padding(.horizontal, .spacingLG)
+            .padding(.vertical, .spacingMD)
             .background(.ultraThinMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: .radiusFull, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: .radiusFull, style: .continuous)
+                    .strokeBorder(.white.opacity(0.25), lineWidth: 1)
+            )
+            .padding(.horizontal, .spacingLG)
+            .padding(.top, .spacingLG)
+            .padding(.bottom, keyboardHeight > 0 ? keyboardHeight : .spacingLG)
             .animation(.easeOut(duration: 0.25), value: keyboardHeight)
         }
-        .keyboardDismissToolbar()
+        .contentShape(Rectangle())
+        .onTapGesture { dismissKeyboard() }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notification in
             guard let frame = notification.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             let newHeight = max(0, UIScreen.main.bounds.height - frame.minY)
@@ -87,6 +95,10 @@ struct Phase4View: View {
         .task {
             await viewModel.startPhase4IfNeeded()
         }
+    }
+
+    private var trimmedInput: String {
+        input.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func bubble(_ message: ChatMessage) -> some View {
@@ -107,6 +119,17 @@ struct Phase4View: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
         }
+    }
+
+    private func send() {
+        guard trimmedInput.isEmpty == false, viewModel.isPhase4Streaming == false else { return }
+        let message = trimmedInput
+        input = ""
+        viewModel.sendPhase4Message(message)
+    }
+
+    private func dismissKeyboard() {
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 }
 

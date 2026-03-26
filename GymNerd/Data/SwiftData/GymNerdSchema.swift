@@ -10,5 +10,6 @@ let gymNerdSchema = Schema([
     Plan.self,
     MealCard.self,
     WorkoutCard.self,
-    HydrationLog.self
+    HydrationLog.self,
+    AIMemoryEntry.self
 ])

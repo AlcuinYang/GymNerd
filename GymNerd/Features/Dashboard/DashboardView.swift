@@ -117,6 +117,7 @@ struct DashboardView: View {
                 .padding(.horizontal, .spacingLG)
                 .padding(.vertical, .spacingLG)
             }
+            .toolbar(.hidden, for: .tabBar)
             .background(Color.backgroundSecondary.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
             .task {

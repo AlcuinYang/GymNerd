@@ -34,8 +34,6 @@ struct LogWorkoutTool: AgentTool {
         let type = switch rawType {
         case "sports":
             WorkoutType.sport
-        case "other":
-            WorkoutType.rest
         default:
             WorkoutType(rawValue: rawType) ?? .strength
         }

@@ -11,7 +11,8 @@ struct Phase3View: View {
                     trainingLevelStep.tag(0)
                     equipmentStep.tag(1)
                     scheduleStep.tag(2)
-                    injuryStep.tag(3)
+                    trainingDaysStep.tag(3)
+                    injuryStep.tag(4)
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .toolbar {
@@ -87,6 +88,52 @@ struct Phase3View: View {
                 values: [30, 45, 60, 90, 120],
                 suffix: "分钟"
             )
+        }
+    }
+
+    private var trainingDaysStep: some View {
+        VStack(spacing: 20) {
+            let targetCount = viewModel.draft.trainingDaysPerWeek ?? 3
+            let selectedCount = viewModel.draft.preferredTrainingDays.count
+
+            Text("已选 \(selectedCount) 天 / 目标 \(targetCount) 天")
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(selectedCount == targetCount ? Color.brandPrimary : Color.textSecondary)
+                .animation(.easeOut(duration: 0.2), value: selectedCount)
+
+            let days: [(Weekday, String)] = [
+                (.monday, "周一"), (.tuesday, "周二"), (.wednesday, "周三"),
+                (.thursday, "周四"), (.friday, "周五"), (.saturday, "周六"), (.sunday, "周日")
+            ]
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
+                ForEach(days, id: \.0) { weekday, label in
+                    let isSelected = viewModel.draft.preferredTrainingDays.contains(weekday)
+                    Button {
+                        AppTheme.hapticMedium()
+                        if isSelected {
+                            viewModel.draft.preferredTrainingDays.removeAll { $0 == weekday }
+                        } else {
+                            viewModel.draft.preferredTrainingDays.append(weekday)
+                        }
+                    } label: {
+                        Text(label)
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(isSelected ? .white : Color.textPrimary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(isSelected ? Color.brandPrimary : Color.backgroundPrimary.opacity(0.96))
+                            .clipShape(RoundedRectangle(cornerRadius: .radiusXL, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: .radiusXL, style: .continuous)
+                                    .strokeBorder(isSelected ? Color.brandPrimary : Color.white.opacity(0.84), lineWidth: 1)
+                            )
+                            .shadow(color: isSelected ? Color.brandPrimary.opacity(0.22) : .clear, radius: 8, x: 0, y: 3)
+                    }
+                    .buttonStyle(.plain)
+                    .animation(.spring(duration: 0.22), value: isSelected)
+                }
+            }
         }
     }
 

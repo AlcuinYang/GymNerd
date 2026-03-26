@@ -4,6 +4,7 @@ import Foundation
 enum ChatAgentEvent: Equatable {
     case textDelta(String)
     case actionCard(ActionCard)
+    case generatingPlan
     case done
 }
 
@@ -11,7 +12,7 @@ struct ChatAgentService {
     private let tools: [AgentTool]
     private let executor: AgentToolExecutor
     private let contextBuilder = ContextBuilder()
-    private let maxIterations = 4
+    private let maxIterations = 6
 
     init(tools: [AgentTool]? = nil) {
         let resolvedTools = tools ?? [
@@ -24,9 +25,11 @@ struct ChatAgentService {
             GetExerciseAlternativesTool(),
             GetActivePlanTool(),
             UpdatePlanMealTool(),
+            UpdatePlanWorkoutTool(),
             GeneratePlanTool(),
             UpdateUserProfileTool(),
-            ScanPlanConflictsTool()
+            ScanPlanConflictsTool(),
+            StoreMemoryTool()
         ]
         self.tools = resolvedTools
         self.executor = AgentToolExecutor(tools: resolvedTools)
@@ -130,7 +133,7 @@ struct ChatAgentService {
             for try await event in router.chatWithTools(
                 messages: messages,
                 tools: executor.definitions,
-                config: ChatConfig(temperature: 0.3, maxTokens: 900, stream: true)
+                config: ChatConfig(temperature: 0.3, maxTokens: 2048, stream: true)
             ) {
                 switch event {
                 case .text(let text):
@@ -175,6 +178,9 @@ struct ChatAgentService {
             for toolCall in resolvedCalls {
                 let arguments = parseArguments(toolCall.arguments)
                 print("[ChatAgent/native] executing tool \(toolCall.name) args=\(arguments)")
+                if toolCall.name == "generate_plan" {
+                    continuation.yield(.generatingPlan)
+                }
                 do {
                     let result = try await executor.execute(named: toolCall.name, arguments: arguments, context: context)
                     print("[ChatAgent/native] tool result: \(result.content.prefix(120))")
@@ -300,23 +306,33 @@ struct ChatAgentService {
         }.joined(separator: "\n")
 
         var systemPrompt = """
-        你是 GymNerd 的健身与营养助理。回答使用简洁中文，优先帮助用户记录、查询和调整计划。
+        你是 GymNerd AI，用户的私人健身营养搭档。你说话的风格是：像一个懂健身的朋友，轻松随和，偶尔幽默，但在给出建议时清晰专业。不要用"我将为您..."这类官方腔，直接说"好的！""来，我帮你记一下""嗯，你这个目标..."等自然口语。用中文回复，简洁不啰嗦。
 
-        当前用户上下文：
+        用户档案：
         \(contextBuilder.buildSystemPromptInjection(context))
 
         可用工具：
         \(toolDescriptions)
 
-        规则：
+        行动规则：
+        0. 【直接行动】需要调用工具时，立即调用，不要先用自然语言描述"我将要做什么"再调用。禁止"步骤a...步骤b...请稍等"这类冗余前置描述，直接执行工具，完成后再给出结果说明。
         1. 用户要记录数据时，优先调用对应工具，不要只口头答应。
         2. 查询类问题可直接回答，必要时调用工具获取实时数据。
-        3. 工具返回后，再用自然中文给出结果。
+        3. 工具返回后，再用自然口语给出结果。
         4. 不要编造不存在的记录或计划。
         5. 【多轮补全规则】如果你在上一轮已获取了食物/训练/体重等核心信息，并向用户追问了某个缺失字段（如餐次类型、训练时长），用户本轮的回复就是对该字段的补充——此时必须立即综合对话历史调用对应工具完成记录，不得再重复询问已知信息。例如：上轮已知"200g牛肉"，本轮用户回复"午餐"，应立即调用 log_meal 传入 mealType=lunch、description="200g牛肉"及估算营养值。
         6. 当你需要向用户追问工具的某个必填参数时，在自然语言问题末尾追加一行 HTML 注释标记，格式为：
            <!--SLOT:{"tool":"log_meal","collected":{"description":"200g牛肉"},"missing":"mealType","question":"你吃的是哪一餐？"}-->
            其中 collected 只填已知参数，missing 一次只填一个字段。
+        7. 【计划偏差主动推理】当用户表达今天的饮食或运动会偏离当前计划时（如聚餐、临时换运动项目、出差等），必须按以下步骤执行，不得跳过：
+           步骤 a — 若上下文中已有今日计划详情则跳过，否则先调用 get_active_plan 获取原计划
+           步骤 b — 调用 update_plan_meal 或 update_plan_workout（或两者）修改被提到的偏离项
+           步骤 c — 调用 get_today_summary 获取更新后的热量和消耗数据
+           步骤 d — 用一句话告诉用户结果，格式：
+                    "已更新：午餐→烧烤（约 900 kcal），下午→网球 1 小时（消耗约 500 kcal）。
+                     更新后今日热量盈余约 +200 kcal。需要我帮你调整今天其他餐食或运动吗？"
+           步骤 e — 等待用户明确回复"需要"/"不用"，再决定是否继续修改，不要自作主张修改用户未提及的计划
+           约束：烧烤/火锅/快餐等模糊餐食，若无更多信息，默认估算热量区间并取中间值，不要追问太多细节
         """
 
         systemPrompt += """
@@ -338,6 +354,27 @@ struct ChatAgentService {
            回复："好的，已经把XX加入你的可用器材，下次生成计划会用上。"
 
         5. 商业健身房场地下，不要询问"你有没有XX器械"，默认可用。
+        """
+
+        systemPrompt += """
+
+        记忆与信息优先级规则（必须遵守）：
+        8. 【对话记忆】上方"对话历史"是你在本次会话中的记忆。当用户问"我刚才说了什么""你还记得吗""我说我多大"等问题时，直接从对话历史中回答，不要说"没有记录到"，不要调工具。对话历史里说过的信息优先级高于工具返回值。
+        9. 【减少冗余工具调用】以下场景不需要调工具，直接回答：
+           - 用户问建议、聊天、解释概念
+           - 用户询问本次对话中已经提到的信息
+           - 用户只是在抱怨或闲聊
+           只有当用户主动要"查看今日数据"、"看一下计划"，或回答需要实时数据时，才调用 get_today_summary / get_active_plan 等查询工具。
+        10. 【年龄权威判断】用户的真实年龄以"用户上下文"中"用户年龄"字段为准（来自 Onboarding 出生日期）。如果用户在对话中声称某个年龄（如"我才三岁"），这通常是比喻或调侃——应结合上下文判断，不要轻易覆盖 Onboarding 数据。若上下文中的真实年龄 ≥ 14 岁，则应照常提供健身计划；不要因为用户一句"我才X岁"就重新生成计划。
+        11. 【自动持久化结构化字段】当用户在对话中明确提到新的个人信息（体重变化、饮食偏好、换了健身场地等），主动调用 update_user_profile 保存，无需等用户明确要求。
+        12. 【AI 记忆 store_memory】以下情况主动调用 store_memory（静默执行，不打断正常回复）：
+            - 用户提到训练 PR（卧推、深蹲、硬拉、跑步成绩等任何最大重量/最佳时间）→ category=pr
+            - 用户明确表达对训练/饮食的喜好或厌恶 → category=preference
+            - 用户提到身体状况、受伤、不适 → category=health
+            - 用户提到生活方式事实（如"我最近在出差""我改成早上练了"）→ category=lifestyle
+            - 用户设定了某个对话性目标（非 Onboarding 字段）→ category=goal
+            调用时机：在回复用户的同一轮中一并调用，不影响对话流程。
+            key 命名规范：全小写+下划线，如 bench_press_1rm / running_5k_pr / dislikes_cardio / lower_back_pain。
         """
 
         if forceJSONFallback {

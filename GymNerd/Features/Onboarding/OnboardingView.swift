@@ -46,7 +46,15 @@ struct OnboardingView: View {
         case .phase1:
             Phase1View(viewModel: viewModel)
         case .phase2:
-            Phase2View(viewModel: viewModel)
+            Phase2aView(viewModel: viewModel)
+        case .phase2a:
+            Phase2aView(viewModel: viewModel)
+        case .phase2b:
+            Phase2bView(viewModel: viewModel)
+        case .phase2c:
+            Phase2cView(viewModel: viewModel)
+        case .phase2d:
+            Phase2dView(viewModel: viewModel)
         case .phase3:
             Phase3View(viewModel: viewModel)
         case .phase4:
@@ -306,8 +314,12 @@ extension OnboardingViewModel {
         let base = switch phase {
         case .phase0: 0.05
         case .phase1: 0.14 + CGFloat(currentSubStep) / 8 * 0.26
-        case .phase2: 0.42 + CGFloat(currentSubStep) / 4 * 0.16
-        case .phase3: 0.58 + CGFloat(currentSubStep) / 4 * 0.16
+        case .phase2: 0.42
+        case .phase2a: 0.42
+        case .phase2b: 0.47
+        case .phase2c: 0.52
+        case .phase2d: 0.58
+        case .phase3: 0.62 + CGFloat(currentSubStep) / 4 * 0.14
         case .phase4: 0.76
         case .phase5: 0.84
         case .phase6: 0.92

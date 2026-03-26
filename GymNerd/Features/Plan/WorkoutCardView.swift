@@ -13,6 +13,7 @@ struct WorkoutCardView: View {
     @State private var showingAlternatives = false
     @State private var showingDeleteAlert = false
     @State private var showingTemporaryReplace = false
+    @State private var showingRMInfo = false
     @State private var tempWorkoutName = ""
     @State private var tempWorkoutDuration = "45"
     @State private var checkedExercises: Set<Int> = []
@@ -95,6 +96,19 @@ struct WorkoutCardView: View {
                                     }
                                 }
                                 .frame(height: 4)
+
+                                Button {
+                                    showingRMInfo = true
+                                } label: {
+                                    Image(systemName: "info.circle")
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(Color.textSecondary)
+                                }
+                                .buttonStyle(.plain)
+                                .popover(isPresented: $showingRMInfo, arrowEdge: .top) {
+                                    RMInfoPopover()
+                                        .presentationCompactAdaptation(.popover)
+                                }
                             }
                             .padding(.bottom, 4)
                         }
@@ -197,6 +211,7 @@ struct WorkoutCardView: View {
         .contentShape(Rectangle())
         .onLongPressGesture {
             guard card.isRestDay == false else { return }
+            AppTheme.hapticRigid()
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                 isInlineEditing.toggle()
             }
@@ -309,6 +324,75 @@ struct WorkoutCardView: View {
             ])
         ]
         try? modelContext.save()
+    }
+}
+
+private struct RMInfoPopover: View {
+    private let rows: [(range: String, label: String, tip: String)] = [
+        ("1–3 RM",  "最大力量",   "用接近极限的重量，每组只能做 1-3 次"),
+        ("4–6 RM",  "力量 + 增肌", "大重量训练，力量与肌肉双重发展"),
+        ("6–12 RM", "增肌黄金区", "大多数人增肌效果最佳的次数区间"),
+        ("12–20 RM","肌耐力",     "较轻重量，组数多，提升耐力与线条感")
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "dumbbell.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.brandPrimary)
+                    Text("什么是 RM？")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Color.textPrimary)
+                }
+
+                Text("RM（Repetition Maximum）= 最大重复次数。\n\"10 RM\" 意思是：你用某个重量刚好能做 10 次就到极限了。")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.textSecondary)
+                    .lineSpacing(3)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+
+            Divider()
+
+            VStack(spacing: 0) {
+                ForEach(rows, id: \.range) { row in
+                    HStack(spacing: 10) {
+                        Text(row.range)
+                            .font(.system(size: 12, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color.brandPrimary)
+                            .frame(width: 64, alignment: .leading)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(row.label)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Color.textPrimary)
+                            Text(row.tip)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    if row.range != rows.last?.range {
+                        Divider().padding(.leading, 16)
+                    }
+                }
+            }
+
+            Text("计划中标注的次数即为目标 RM 区间，选择让该区间最后几下有挑战性的重量。")
+                .font(.system(size: 12))
+                .foregroundStyle(Color.textSecondary)
+                .lineSpacing(2)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+        }
+        .frame(width: 280)
+        .background(Color.backgroundPrimary)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 

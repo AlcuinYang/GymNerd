@@ -126,6 +126,7 @@ struct SettingsView: View {
                 .padding(.top, .spacingMD)
                 .padding(.bottom, .spacingLG)
             }
+            .toolbar(.hidden, for: .tabBar)
             .background(
                 LinearGradient(
                     colors: [Color.brandLight, Color.backgroundSecondary, Color.backgroundPrimary],

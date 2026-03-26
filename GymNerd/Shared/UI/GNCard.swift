@@ -14,9 +14,9 @@ struct GNCard<Content: View>: View {
         .padding(.spacingLG)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.backgroundPrimary)
-        .clipShape(RoundedRectangle(cornerRadius: .radiusMD, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: .radiusXL, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: .radiusMD, style: .continuous)
+            RoundedRectangle(cornerRadius: .radiusXL, style: .continuous)
                 .strokeBorder(Color.white.opacity(0.88), lineWidth: 1)
         )
         .shadow(color: Color.brandPrimary.opacity(0.08), radius: 16, x: 0, y: 6)

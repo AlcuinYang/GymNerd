@@ -28,13 +28,20 @@ struct LogBodyMetricTool: AgentTool {
     ]
 
     func execute(arguments: [String: Any], context: AgentContext) async throws -> ToolResult {
+        let weightKg = arguments["weightKg"] as? Double
+        let bodyFatPercent = arguments["bodyFatPercent"] as? Double
+        let muscleMassKg = arguments["muscleMassKg"] as? Double
+        let waistCm = arguments["waistCm"] as? Double
+        guard weightKg != nil || bodyFatPercent != nil || muscleMassKg != nil || waistCm != nil else {
+            return ToolResult(content: "请告诉我要记录哪项数据（体重、体脂率、肌肉量或腰围）。", userFacingCard: nil)
+        }
         let metric = BodyMetric(
             date: context.currentDate,
-            weightKg: arguments["weightKg"] as? Double,
-            bodyFatPercent: arguments["bodyFatPercent"] as? Double,
-            muscleMassKg: arguments["muscleMassKg"] as? Double,
+            weightKg: weightKg,
+            bodyFatPercent: bodyFatPercent,
+            muscleMassKg: muscleMassKg,
             source: .chat,
-            waistCm: arguments["waistCm"] as? Double
+            waistCm: waistCm
         )
         context.modelContext.insert(metric)
         try context.modelContext.save()

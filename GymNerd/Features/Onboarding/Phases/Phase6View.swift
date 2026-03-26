@@ -2,6 +2,16 @@ import SwiftUI
 
 struct Phase6View: View {
     @ObservedObject var viewModel: OnboardingViewModel
+    @State private var tipIndex = 0
+
+    private let tips = [
+        "先把你的目标、习惯和偏好都摊开看看…",
+        "正在根据你的训练经验选择合适动作…",
+        "计算每日热量缺口，匹配你的减脂节奏…",
+        "安排训练日和休息日的合理分配…",
+        "为每一餐搭配蛋白质和碳水比例…",
+        "马上就好，值得等一下 💪"
+    ]
 
     var body: some View {
         ZStack {
@@ -60,11 +70,23 @@ struct Phase6View: View {
                     .foregroundStyle(Color.textPrimary)
                     .multilineTextAlignment(.center)
 
-                Text("先把你的目标、习惯和偏好都摊开看看…")
+                Text(tips[tipIndex])
                     .font(.system(size: 15, weight: .medium, design: .rounded))
                     .foregroundStyle(Color.textSecondary)
                     .multilineTextAlignment(.center)
                     .frame(minHeight: 44)
+                    .id(tipIndex)
+                    .transition(.opacity)
+                    .animation(.easeInOut(duration: 0.5), value: tipIndex)
+                    .onAppear {
+                        Timer.scheduledTimer(withTimeInterval: 2.8, repeats: true) { timer in
+                            if viewModel.isGeneratingPlan {
+                                withAnimation { tipIndex = (tipIndex + 1) % tips.count }
+                            } else {
+                                timer.invalidate()
+                            }
+                        }
+                    }
             }
 
             GNLoadingDots()

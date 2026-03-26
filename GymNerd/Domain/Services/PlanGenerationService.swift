@@ -161,7 +161,7 @@ struct PlanGenerationService {
         case .some(.recomposition): goalText = "体态重组"
         default: goalText = "维持"
         }
-        return "\(goalText)首周计划"
+        return "【模板】\(goalText)首周计划"
     }
 
     private func lifestyleHint(for profile: UserProfile?) -> String {
