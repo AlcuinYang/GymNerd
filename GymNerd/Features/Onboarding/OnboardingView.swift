@@ -45,9 +45,7 @@ struct OnboardingView: View {
             Phase0View(viewModel: viewModel)
         case .phase1:
             Phase1View(viewModel: viewModel)
-        case .phase2:
-            Phase2aView(viewModel: viewModel)
-        case .phase2a:
+        case .phase2, .phase2a:
             Phase2aView(viewModel: viewModel)
         case .phase2b:
             Phase2bView(viewModel: viewModel)

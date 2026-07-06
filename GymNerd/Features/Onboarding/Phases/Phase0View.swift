@@ -30,12 +30,13 @@ struct Phase0View: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .onSubmit { Task { await viewModel.validateProvider() } }
+                            .gnInsetField()
 
                         TextField("模型名称，例如 deepseek-chat", text: $viewModel.modelName)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
+                            .gnInsetField()
                     }
-                    .textFieldStyle(.roundedBorder)
                     .padding(20)
                     .background(Color.backgroundPrimary)
                     .clipShape(RoundedRectangle(cornerRadius: AppTheme.cardCornerRadius, style: .continuous))

@@ -448,6 +448,7 @@ struct SettingsView: View {
                         )
                         .ignoresSafeArea()
                     )
+                    .toolbar(.hidden, for: .tabBar)
                     .navigationTitle(sheetTitle(for: sheet))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {

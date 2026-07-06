@@ -13,6 +13,7 @@ struct ChatAgentService {
     private let executor: AgentToolExecutor
     private let contextBuilder = ContextBuilder()
     private let maxIterations = 6
+    private let historyTokenBudget = 8000
 
     init(tools: [AgentTool]? = nil) {
         let resolvedTools = tools ?? [
@@ -206,50 +207,79 @@ struct ChatAgentService {
         pendingIntent: PendingSlotIntent?,
         continuation: AsyncThrowingStream<ChatAgentEvent, Error>.Continuation
     ) async throws {
-        let messages = buildMessages(
+        var messages = buildMessages(
             userMessage: userMessage,
             history: history,
             context: context,
             forceJSONFallback: true,
             pendingIntent: pendingIntent
         )
-        var rawResponse = ""
 
-        for try await event in router.chat(messages: messages, config: ChatConfig(temperature: 0.2, maxTokens: 900, stream: true)) {
-            if case .text(let text) = event {
-                rawResponse += text
-            }
-        }
+        for iteration in 0..<maxIterations {
+            print("[ChatAgent/json] iteration \(iteration + 1)/\(maxIterations)")
+            var rawResponse = ""
 
-        if let payload = parseFallbackPayload(from: rawResponse) {
-            if payload.reply.isEmpty == false {
-                continuation.yield(.textDelta(payload.reply))
-            }
-
-            for toolCall in payload.toolCalls {
-                let result = try await executor.execute(named: toolCall.name, arguments: toolCall.arguments, context: context)
-                if let card = result.userFacingCard {
-                    continuation.yield(.actionCard(card))
-                }
-                if payload.reply.isEmpty {
-                    continuation.yield(.textDelta(result.content))
+            for try await event in router.chat(messages: messages, config: ChatConfig(temperature: 0.2, maxTokens: 900, stream: true)) {
+                if case .text(let text) = event {
+                    rawResponse += text
                 }
             }
+
+            if let payload = parseFallbackPayload(from: rawResponse) {
+                if payload.reply.isEmpty == false {
+                    continuation.yield(.textDelta(payload.reply))
+                }
+
+                guard payload.toolCalls.isEmpty == false else {
+                    if payload.reply.isEmpty {
+                        continuation.yield(.textDelta("我暂时没拿到有效回复。"))
+                    }
+                    return
+                }
+
+                var results: [(name: String, content: String)] = []
+                for toolCall in payload.toolCalls {
+                    if toolCall.name == "generate_plan" {
+                        continuation.yield(.generatingPlan)
+                    }
+                    let result = try await executor.execute(named: toolCall.name, arguments: toolCall.arguments, context: context)
+                    results.append((name: toolCall.name, content: result.content))
+                    if let card = result.userFacingCard {
+                        continuation.yield(.actionCard(card))
+                    }
+                }
+
+                let resultText = results
+                    .map { "\($0.name): \($0.content)" }
+                    .joined(separator: "\n")
+                messages.append(.init(role: .assistant, content: rawResponse))
+                messages.append(.init(
+                    role: .user,
+                    content: """
+                    【工具结果】
+                    \(resultText)
+                    请根据结果继续：若还需调工具则输出 JSON，否则直接给用户自然语言总结。
+                    """
+                ))
+                continue
+            }
+
+            let cleaned = rawResponse.trimmingCharacters(in: .whitespacesAndNewlines)
+            if cleaned.isEmpty == false {
+                continuation.yield(.textDelta(cleaned))
+                return
+            }
+
+            let lowered = userMessage.lowercased()
+            let result = try await route(userMessage: userMessage, lowered: lowered, context: context)
+            if let card = result.userFacingCard {
+                continuation.yield(.actionCard(card))
+            }
+            continuation.yield(.textDelta(result.content))
             return
         }
 
-        let cleaned = rawResponse.trimmingCharacters(in: .whitespacesAndNewlines)
-        if cleaned.isEmpty == false {
-            continuation.yield(.textDelta(cleaned))
-            return
-        }
-
-        let lowered = userMessage.lowercased()
-        let result = try await route(userMessage: userMessage, lowered: lowered, context: context)
-        if let card = result.userFacingCard {
-            continuation.yield(.actionCard(card))
-        }
-        continuation.yield(.textDelta(result.content))
+        continuation.yield(.textDelta("本轮工具调用次数已达上限，你可以继续发一句更具体的指令。"))
     }
 
     private func route(userMessage: String, lowered: String, context: AgentContext) async throws -> ToolResult {
@@ -305,11 +335,8 @@ struct ChatAgentService {
             "\(tool.name): \(tool.description)"
         }.joined(separator: "\n")
 
-        var systemPrompt = """
+        var staticSystemPrompt = """
         你是 GymNerd AI，用户的私人健身营养搭档。你说话的风格是：像一个懂健身的朋友，轻松随和，偶尔幽默，但在给出建议时清晰专业。不要用"我将为您..."这类官方腔，直接说"好的！""来，我帮你记一下""嗯，你这个目标..."等自然口语。用中文回复，简洁不啰嗦。
-
-        用户档案：
-        \(contextBuilder.buildSystemPromptInjection(context))
 
         可用工具：
         \(toolDescriptions)
@@ -335,7 +362,7 @@ struct ChatAgentService {
            约束：烧烤/火锅/快餐等模糊餐食，若无更多信息，默认估算热量区间并取中间值，不要追问太多细节
         """
 
-        systemPrompt += """
+        staticSystemPrompt += """
 
         器材与场地规则（必须遵守）：
         1. 用户说"到健身房了"/"在家练"/"换地方练"时：
@@ -356,7 +383,7 @@ struct ChatAgentService {
         5. 商业健身房场地下，不要询问"你有没有XX器械"，默认可用。
         """
 
-        systemPrompt += """
+        staticSystemPrompt += """
 
         记忆与信息优先级规则（必须遵守）：
         8. 【对话记忆】上方"对话历史"是你在本次会话中的记忆。当用户问"我刚才说了什么""你还记得吗""我说我多大"等问题时，直接从对话历史中回答，不要说"没有记录到"，不要调工具。对话历史里说过的信息优先级高于工具返回值。
@@ -378,7 +405,7 @@ struct ChatAgentService {
         """
 
         if forceJSONFallback {
-            systemPrompt += """
+            staticSystemPrompt += """
 
             当前 provider 不支持原生工具调用。你必须输出 JSON：
             {"reply":"给用户看的自然语言","tool_calls":[{"name":"工具名","arguments":{}}]}
@@ -386,8 +413,25 @@ struct ChatAgentService {
             """
         }
 
-        var messages = [ChatMessage(role: .system, content: systemPrompt)]
-        let trimmedHistory = Array(history.suffix(10))
+        var messages = [ChatMessage(role: .system, content: staticSystemPrompt)]
+        messages.append(.init(
+            role: .system,
+            content: """
+            用户上下文（每轮更新）：
+            \(dynamicContextInjection(for: context))
+
+            \(stateReminder(for: context))
+            """
+        ))
+        // 历史摘要由 preparedHistory 放在 history 首位（system role），必须固定保留，
+        // 否则 suffix 截断会在长对话时恰好丢掉摘要，压缩机制失效
+        var pinnedSummary: [ChatMessage] = []
+        var conversational = history
+        if let first = history.first, first.role == .system {
+            pinnedSummary = [first]
+            conversational = Array(history.dropFirst())
+        }
+        let trimmedHistory = pinnedSummary + trimConversationHistory(conversational)
         let roleSequence = trimmedHistory.map(\.role.rawValue).joined(separator: ",")
         NSLog("[ChatAgent] buildMessages historyTrimmedCount=\(trimmedHistory.count) roles=[\(roleSequence)]")
         messages.append(contentsOf: trimmedHistory)
@@ -407,6 +451,84 @@ struct ChatAgentService {
         }
         messages.append(.init(role: .user, content: userMessage))
         return messages
+    }
+
+    private func dynamicContextInjection(for context: AgentContext) -> String {
+        let statePrefixes = ["今天是 ", "今日热量：", "今日饮水：", "今日训练："]
+        return contextBuilder.buildSystemPromptInjection(context)
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+            .filter { line in
+                statePrefixes.contains { line.hasPrefix($0) } == false
+            }
+            .joined(separator: "\n")
+    }
+
+    private func trimConversationHistory(_ conversational: [ChatMessage]) -> [ChatMessage] {
+        guard conversational.isEmpty == false else { return [] }
+
+        var selectedIndices: [Int] = []
+        var usedTokens = 0
+        for index in conversational.indices.reversed() {
+            let cost = estimatedTokens(conversational[index])
+            if usedTokens + cost > historyTokenBudget, selectedIndices.isEmpty == false {
+                break
+            }
+            selectedIndices.append(index)
+            usedTokens += cost
+        }
+
+        guard let latestIndex = selectedIndices.max(), var firstIndex = selectedIndices.min() else {
+            return []
+        }
+
+        if firstIndex > conversational.startIndex {
+            let first = conversational[firstIndex]
+            if first.role == .assistant || first.role == .tool {
+                firstIndex = conversational.index(before: firstIndex)
+            }
+        }
+
+        while firstIndex <= latestIndex, conversational[firstIndex].role == .tool {
+            firstIndex = conversational.index(after: firstIndex)
+        }
+
+        guard firstIndex <= latestIndex else { return [] }
+        return Array(conversational[firstIndex...latestIndex])
+    }
+
+    private func estimatedTokens(_ message: ChatMessage) -> Int {
+        let toolCallText = message.toolCalls?
+            .map { "\($0.name) \($0.arguments)" }
+            .joined(separator: "\n") ?? ""
+        return estimatedTokens(message.content + toolCallText)
+    }
+
+    private func estimatedTokens(_ text: String) -> Int {
+        max(1, text.count / 2)
+    }
+
+    private func stateReminder(for context: AgentContext) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = "HH:mm"
+        let hour = Calendar.current.component(.hour, from: context.currentDate)
+        let period: String
+        switch hour {
+        case 0..<6:
+            period = "凌晨"
+        case 6..<9:
+            period = "早上"
+        case 9..<12:
+            period = "上午"
+        case 12..<14:
+            period = "中午"
+        case 14..<18:
+            period = "下午"
+        default:
+            period = "晚上"
+        }
+        return "[状态] 现在是 \(formatter.string(from: context.currentDate))，\(period)。今日：\(Int(context.todaySummary.totalCalories))/\(Int(context.todaySummary.caloriesTarget)) kcal，训练\(context.todaySummary.workoutCompleted ? "已完成" : "未完成")，饮水 \(context.todaySummary.waterMl)/\(context.todaySummary.waterTargetMl) ml。"
     }
 
     private func parseArguments(_ raw: String) -> [String: Any] {

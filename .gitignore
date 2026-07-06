@@ -28,3 +28,7 @@ screenshot_growpal/
 # Swift Package Manager
 .build/
 .swiftpm/
+
+# Debug / session artifacts
+console_output.md
+CODEX_SESSION.md

@@ -116,7 +116,7 @@ struct WorkoutCardView: View {
                         let visibleExercises = card.exercises.prefix(isExpanded ? card.exercises.count : card.exercises.count)
                         ForEach(Array(visibleExercises.enumerated()), id: \.offset) { index, exercise in
                             if isInlineEditing {
-                                HStack {
+                                HStack(spacing: .spacingSM) {
                                     TextField("动作", text: Binding(
                                         get: { card.exercises[index].name },
                                         set: {
@@ -124,6 +124,7 @@ struct WorkoutCardView: View {
                                             try? modelContext.save()
                                         }
                                     ))
+                                    .gnInsetField()
                                     TextField("组数", value: Binding(
                                         get: { card.exercises[index].sets },
                                         set: {
@@ -131,7 +132,8 @@ struct WorkoutCardView: View {
                                             try? modelContext.save()
                                         }
                                     ), format: .number)
-                                    .frame(width: 60)
+                                    .gnInsetField()
+                                    .frame(width: 68)
                                     TextField("次数", text: Binding(
                                         get: { card.exercises[index].reps },
                                         set: {
@@ -139,9 +141,9 @@ struct WorkoutCardView: View {
                                             try? modelContext.save()
                                         }
                                     ))
-                                    .frame(width: 70)
+                                    .gnInsetField()
+                                    .frame(width: 76)
                                 }
-                                .textFieldStyle(.roundedBorder)
                             } else {
                                 let isDone = checkedExercises.contains(index)
                                 Button {

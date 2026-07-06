@@ -7,13 +7,13 @@ struct Phase2dView: View {
         PhasePager(
             title: viewModel.phase2Title,
             content: {
-                VStack(spacing: 20) {
-                    VStack(alignment: .leading, spacing: 8) {
+                VStack(spacing: .spacingXL) {
+                    VStack(alignment: .leading, spacing: .spacingSM) {
                         Text("每日预算")
                             .font(.system(size: 14, weight: .semibold, design: .rounded))
                             .foregroundStyle(Color.textSecondary)
 
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline, spacing: .spacingSM) {
                             Text("¥")
                                 .font(.system(size: 24, weight: .bold, design: .rounded))
                                 .foregroundStyle(Color.brandPrimary)

@@ -116,6 +116,22 @@ final class OpenAICompatibleProvider: LLMProvider {
                     let timeout: TimeInterval = config.stream ? 60 : 180
                     let request = try makeRequest(path: "chat/completions", body: payload, timeout: timeout)
                     NSLog("[OpenAI] → POST \(request.url?.absoluteString ?? "nil")")
+
+                    if config.stream == false {
+                        let (data, response) = try await urlSession.data(for: request)
+                        if let http = response as? HTTPURLResponse {
+                            NSLog("[OpenAI] ← HTTP \(http.statusCode)")
+                        }
+                        try validateResponse(response, data: data)
+                        let decoded = try JSONDecoder().decode(ChatCompletionResponse.self, from: data)
+                        if let content = decoded.choices.first?.message.content, content.isEmpty == false {
+                            continuation.yield(.text(content))
+                        }
+                        continuation.yield(.done)
+                        continuation.finish()
+                        return
+                    }
+
                     let (bytes, response) = try await urlSession.bytes(for: request)
                     if let http = response as? HTTPURLResponse {
                         NSLog("[OpenAI] ← HTTP \(http.statusCode)")

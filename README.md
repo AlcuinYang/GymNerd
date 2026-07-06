@@ -156,6 +156,7 @@ MIT
 
 > A local-first AI fitness & health iOS app — log meals and workouts in natural language, your data stays on device
 
+
 ---
 
 ## Overview

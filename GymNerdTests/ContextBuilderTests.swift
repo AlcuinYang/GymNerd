@@ -16,7 +16,8 @@ struct ContextBuilderTests {
             activePlan: nil,
             currentDate: .now,
             pendingNudges: [],
-            profileGaps: []
+            profileGaps: [],
+            memories: []
         )
         let text = ContextBuilder().buildSystemPromptInjection(context)
         #expect(text.contains("1200"))
@@ -35,7 +36,8 @@ struct ContextBuilderTests {
             activePlan: nil,
             currentDate: .now,
             pendingNudges: [Nudge(type: .waterBehind, title: "饮水不足", subtitle: "", primaryActionLabel: "", primaryActionBehavior: .preFillMessage(""), dismissActionLabel: nil)],
-            profileGaps: []
+            profileGaps: [],
+            memories: []
         )
         let text = ContextBuilder().buildSystemPromptInjection(context)
         #expect(text.contains("用户刚刚触发的引导"))
@@ -53,7 +55,8 @@ struct ContextBuilderTests {
             activePlan: nil,
             currentDate: .now,
             pendingNudges: [],
-            profileGaps: [.availableEquipment]
+            profileGaps: [.availableEquipment],
+            memories: []
         )
         let text = ContextBuilder().buildSystemPromptInjection(context)
         #expect(text.contains("训练器材"))
@@ -152,7 +155,8 @@ struct GetRecentLogsToolTests {
             activePlan: nil,
             currentDate: now,
             pendingNudges: [],
-            profileGaps: []
+            profileGaps: [],
+            memories: []
         )
 
         return (

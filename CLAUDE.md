@@ -9,6 +9,24 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - 数据完全本地，无后端服务器
 - 详细设计见 `DESIGN.md`
 
+## 协作分工（重要：决定你该做什么）
+
+**Claude（你）= 架构师 + Reviewer，不写代码。** 编码由 Codex 等低成本模型执行（它们自动读取 `AGENTS.md`）。
+
+- **你的产出**：code review、架构决策、Prompt 设计、任务拆解 → 全部落到 `TASKS.md`（格式参考现有条目：背景/根因 + 文件 + 改动步骤 + 验收标准，写到无需再做设计决策的程度）
+- **你不做**：改 Swift 代码、写实现文件。review 发现的问题也写成任务，不直接修
+- **验收流程**：Codex 完成后在 TASKS.md 条目标注「已实现，待 review」→ 你 review（diff + 构建 + 测试）→ 通过则把条目移到「✅ 已完成」
+- 会话中可用 `/verify` 命令执行完整验收流程
+
+**关键文件地图**：
+| 文件 | 用途 | 维护者 |
+|------|------|--------|
+| `DESIGN.md` | 设计权威（数据模型/Prompt/UI 规范） | Claude |
+| `TASKS.md` | 任务板（唯一任务来源） | Claude 写入，Codex 标注 |
+| `AGENTS.md` | 编码 Agent 的 session 指令（规则/架构速查） | Claude |
+| `BACKLOG.md` | 未排期的想法与问题记录 | Claude |
+| `CODEX.md` | 已归档的早期 Sprint 任务书，勿参考 | 只读 |
+
 ## Build & Run
 
 ```bash
@@ -29,7 +47,7 @@ xcodebuild test -project GymNerd.xcodeproj -scheme GymNerd \
   -only-testing:GymNerdTests/TargetTestClass/testMethodName
 ```
 
-**最低支持版本：iOS 17**（SwiftData 依赖）
+**版本策略**：最低支持 iOS 17（SwiftData 硬下限）；构建用最新 iOS 26 SDK，新特性优先用最新 API + `if #available` 回退，设计规范始终按 iOS 26 Liquid Glass（DESIGN.md 第十节）。
 
 ## Architecture
 
@@ -58,7 +76,7 @@ GymNerd/
 
 ### Onboarding 引导流
 
-6 个阶段（Phase 0-5），Phase 1-3 是 AI 对话式信息采集，不是表单。
+Phase 0-7，其中 Phase 2 已拆为 `phase2a`-`phase2d` 四个单问题子步骤。Phase 0-3 是纯 UI 问卷（不消耗 LLM），Phase 4 是 AI 自由对话补充，Phase 6 是 AI 流式生成计划。
 Prompt 策略见 `DESIGN.md` 第五节。AI 在每轮回复末尾输出用户不可见的 JSON 块用于结构化提取。
 
 ## Key Conventions
@@ -69,12 +87,11 @@ Prompt 策略见 `DESIGN.md` 第五节。AI 在每轮回复末尾输出用户不
 - **依赖注入**：通过 `AppContainer` 传递 Service，不用单例（便于测试）
 - **错误处理**：LLM 调用错误需区分「网络错误」「API Key 无效」「模型不支持视觉」三类，给用户明确提示
 
-## Agent Roles（多 Agent 协作时参考）
+## Review 检查清单（验收 Codex 改动时）
 
-| Agent | 负责范围 |
-|-------|---------|
-| `architect` | 接口设计、AppContainer、跨模块依赖 |
-| `data-engineer` | `Data/` + `Domain/Services/` + HealthKit |
-| `ai-integrator` | `AI/` 目录、Prompt 工程 |
-| `ios-dev` | `Features/` 视图层 |
-| `ui-polisher` | `Shared/UI/`、动画、设计一致性 |
+1. **对照任务**：改动是否严格覆盖 TASKS.md 条目的每一步，有无越界改动
+2. **构建 + 测试**：两条 xcodebuild 命令都必须绿
+3. **pbxproj**：新文件是否四处注册齐全（PBXBuildFile / PBXFileReference / group / Sources）
+4. **UI**：是否用了 Design Token 和最新组件（`liquidGlassCard` / `gnInsetField`），有无 `.roundedBorder`、硬编码间距等老式写法
+5. **约定**：无第三方依赖、无 DispatchQueue、无单例、API Key 不落盘、新 @Model 已注册 Schema
+6. **git 卫生**：新文件已 add，无残留临时文件

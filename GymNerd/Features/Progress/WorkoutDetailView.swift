@@ -39,6 +39,7 @@ struct WorkoutDetailView: View {
                     .padding(.bottom, .spacing3XL)
                 }
             }
+            .toolbar(.hidden, for: .tabBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

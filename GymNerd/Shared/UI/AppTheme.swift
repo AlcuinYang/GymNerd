@@ -4,7 +4,7 @@ import UIKit
 
 enum AppTheme {
     static let onboardingBackground = Color.backgroundSecondary
-    static let cardCornerRadius: CGFloat = .radiusXL
+    static let cardCornerRadius = CGFloat.radiusXL
     static let primaryButtonHeight: CGFloat = 52
     static let floatingTabBarReservedInset: CGFloat = 112
     static let floatingTabBarBottomPadding: CGFloat = 10

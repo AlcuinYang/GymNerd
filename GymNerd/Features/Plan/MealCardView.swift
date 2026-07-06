@@ -108,6 +108,7 @@ struct MealCardView: View {
                                         try? modelContext.save()
                                     }
                                 ), format: .number)
+                                .gnInsetField()
                                 TextField("蛋白质", value: Binding(
                                     get: { card.targetProteinG ?? 0 },
                                     set: {
@@ -115,8 +116,8 @@ struct MealCardView: View {
                                         try? modelContext.save()
                                     }
                                 ), format: .number)
+                                .gnInsetField()
                             }
-                            .textFieldStyle(.roundedBorder)
                         } else {
                             HStack(spacing: .spacingSM) {
                                 nutrientPill(title: "\(Int(card.targetCalories)) kcal")

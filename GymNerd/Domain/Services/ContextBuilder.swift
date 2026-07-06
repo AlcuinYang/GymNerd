@@ -140,8 +140,9 @@ struct ContextBuilder {
         }
 
         // AI 动态记忆（store_memory 工具写入，按分类分组展示）
-        if context.memories.isEmpty == false {
-            let grouped = Dictionary(grouping: context.memories, by: \.category)
+        let injectableMemories = injectableMemories(from: context.memories, now: context.currentDate)
+        if injectableMemories.isEmpty == false {
+            let grouped = Dictionary(grouping: injectableMemories, by: \.category)
             let categoryOrder = ["pr", "preference", "health", "lifestyle", "goal", "note"]
             var memoryLines = ["--- AI 记忆（历史对话中学到的事实）---"]
             for cat in categoryOrder {
@@ -149,13 +150,15 @@ struct ContextBuilder {
                 let label = entries[0].categoryDisplayName
                 for entry in entries {
                     let ctxSuffix = entry.context.map { "（\($0)）" } ?? ""
-                    memoryLines.append("[\(label)] \(entry.key): \(entry.value)\(ctxSuffix)")
+                    let timePrefix = memoryTimePrefix(for: entry, now: context.currentDate)
+                    memoryLines.append("[\(label)] \(entry.key): \(timePrefix)\(entry.value)\(ctxSuffix)")
                 }
             }
             // 捡漏：不在预设分类中的条目
             let knownCats = Set(categoryOrder)
-            for entry in context.memories where knownCats.contains(entry.category) == false {
-                memoryLines.append("[备注] \(entry.key): \(entry.value)")
+            for entry in injectableMemories where knownCats.contains(entry.category) == false {
+                let timePrefix = memoryTimePrefix(for: entry, now: context.currentDate)
+                memoryLines.append("[备注] \(entry.key): \(timePrefix)\(entry.value)")
             }
             memoryLines.append("---")
             sections.append(memoryLines.joined(separator: "\n"))
@@ -179,5 +182,38 @@ struct ContextBuilder {
         case .some(.recomposition): 2100
         default: 2000
         }
+    }
+
+    private func injectableMemories(from memories: [AIMemoryEntry], now: Date) -> [AIMemoryEntry] {
+        let longLivedCategories = Set(["pr", "health", "goal", "preference"])
+        let shortLivedCategories = Set(["lifestyle", "note"])
+        let cutoff = Calendar.current.date(byAdding: .day, value: -30, to: now) ?? now
+
+        return memories
+            .filter { memory in
+                if longLivedCategories.contains(memory.category) {
+                    return true
+                }
+                if shortLivedCategories.contains(memory.category) || memory.category.isEmpty {
+                    return memory.updatedAt >= cutoff
+                }
+                return memory.updatedAt >= cutoff
+            }
+            .sorted { $0.updatedAt > $1.updatedAt }
+            .prefix(20)
+            .map { $0 }
+    }
+
+    private func memoryTimePrefix(for memory: AIMemoryEntry, now: Date) -> String {
+        guard memory.category == "lifestyle" || memory.category == "note" else {
+            return ""
+        }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.dateFormat = Calendar.current.isDate(memory.updatedAt, equalTo: now, toGranularity: .year)
+            ? "M月d日"
+            : "yyyy年M月d日"
+        return "（\(formatter.string(from: memory.updatedAt))提到）"
     }
 }

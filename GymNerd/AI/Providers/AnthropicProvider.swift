@@ -130,6 +130,23 @@ final class AnthropicProvider: LLMProvider {
                         config: config
                     )
                     let request = try makeRequest(body: payload)
+
+                    if config.stream == false {
+                        let (data, response) = try await urlSession.data(for: request)
+                        try validateResponse(response, data: data)
+                        let decoded = try JSONDecoder().decode(AnthropicResponse.self, from: data)
+                        let text = decoded.content.compactMap { block -> String? in
+                            guard case .text(let value) = block else { return nil }
+                            return value.text
+                        }.joined()
+                        if text.isEmpty == false {
+                            continuation.yield(.text(text))
+                        }
+                        continuation.yield(.done)
+                        continuation.finish()
+                        return
+                    }
+
                     let (bytes, response) = try await urlSession.bytes(for: request)
                     try validateResponse(response, data: nil)
 
@@ -204,10 +221,16 @@ final class AnthropicProvider: LLMProvider {
         model: String,
         config: ChatConfig
     ) -> AnthropicRequest {
-        let system = messages
+        let systemMessages = messages
             .filter { $0.role == .system }
             .map(\.content)
-            .joined(separator: "\n\n")
+            .filter { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false }
+        let system = systemMessages.enumerated().map { index, content in
+            AnthropicSystemBlock(
+                text: content,
+                cacheControl: index == 0 ? AnthropicCacheControl(type: "ephemeral") : nil
+            )
+        }
 
         let anthropicMessages = messages.compactMap { message -> AnthropicMessage? in
             switch message.role {
@@ -216,7 +239,23 @@ final class AnthropicProvider: LLMProvider {
             case .user:
                 return AnthropicMessage(role: "user", content: [.text(.init(text: message.content))])
             case .assistant:
-                return AnthropicMessage(role: "assistant", content: [.text(.init(text: message.content))])
+                var blocks: [AnthropicContentBlock] = []
+                if message.content.isEmpty == false {
+                    blocks.append(.text(.init(text: message.content)))
+                }
+                if let toolCalls = message.toolCalls {
+                    blocks.append(contentsOf: toolCalls.map { call in
+                        .toolUse(.init(
+                            id: call.id,
+                            name: call.name,
+                            input: parseJSONObject(call.arguments)
+                        ))
+                    })
+                }
+                if blocks.isEmpty {
+                    blocks.append(.text(.init(text: "")))
+                }
+                return AnthropicMessage(role: "assistant", content: blocks)
             case .tool:
                 guard let toolCallID = message.toolCallId else {
                     return AnthropicMessage(role: "user", content: [.text(.init(text: message.content))])
@@ -245,6 +284,14 @@ final class AnthropicProvider: LLMProvider {
             stream: config.stream,
             tools: tools?.map(AnthropicToolDefinition.init)
         )
+    }
+
+    private func parseJSONObject(_ raw: String) -> [String: Any] {
+        guard let data = raw.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return [:]
+        }
+        return object
     }
 
     private func makeRequest<T: Encodable>(body: T) throws -> URLRequest {
@@ -297,7 +344,7 @@ private struct AnthropicToolState {
 
 private struct AnthropicRequest: Encodable {
     let model: String
-    let system: String?
+    let system: [AnthropicSystemBlock]?
     let messages: [AnthropicMessage]
     let maxTokens: Int
     let temperature: Double
@@ -315,6 +362,22 @@ private struct AnthropicRequest: Encodable {
     }
 }
 
+private struct AnthropicSystemBlock: Encodable {
+    let type = "text"
+    let text: String
+    let cacheControl: AnthropicCacheControl?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case text
+        case cacheControl = "cache_control"
+    }
+}
+
+private struct AnthropicCacheControl: Encodable {
+    let type: String
+}
+
 private struct AnthropicMessage: Encodable {
     let role: String
     let content: [AnthropicContentBlock]
@@ -323,6 +386,7 @@ private struct AnthropicMessage: Encodable {
 private enum AnthropicContentBlock: Encodable, Decodable {
     case text(AnthropicTextBlock)
     case image(AnthropicImageBlock)
+    case toolUse(AnthropicToolUseBlock)
     case toolResult(AnthropicToolResultBlock)
     case unknown
 
@@ -330,6 +394,9 @@ private enum AnthropicContentBlock: Encodable, Decodable {
         case type
         case text
         case source
+        case id
+        case name
+        case input
         case toolUseID = "tool_use_id"
         case content
         case isError = "is_error"
@@ -342,6 +409,8 @@ private enum AnthropicContentBlock: Encodable, Decodable {
             self = .text(try AnthropicTextBlock(from: decoder))
         case "image":
             self = .image(try AnthropicImageBlock(from: decoder))
+        case "tool_use":
+            self = .unknown
         case "tool_result":
             self = .toolResult(try AnthropicToolResultBlock(from: decoder))
         default:
@@ -355,6 +424,8 @@ private enum AnthropicContentBlock: Encodable, Decodable {
             try value.encode(to: encoder)
         case .image(let value):
             try value.encode(to: encoder)
+        case .toolUse(let value):
+            try value.encode(to: encoder)
         case .toolResult(let value):
             try value.encode(to: encoder)
         case .unknown:
@@ -362,6 +433,28 @@ private enum AnthropicContentBlock: Encodable, Decodable {
             try container.encode("text", forKey: .type)
             try container.encode("", forKey: .text)
         }
+    }
+}
+
+private struct AnthropicToolUseBlock: Encodable {
+    let type = "tool_use"
+    let id: String
+    let name: String
+    let input: [String: Any]
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case id
+        case name
+        case input
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(type, forKey: .type)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try AnthropicAnyEncodable(input).encode(to: container.superEncoder(forKey: .input))
     }
 }
 

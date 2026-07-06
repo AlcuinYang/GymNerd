@@ -46,7 +46,8 @@ struct QuickActionProviderTests {
             activePlan: nil,
             currentDate: now,
             pendingNudges: [],
-            profileGaps: []
+            profileGaps: [],
+            memories: []
         )
     }
 }

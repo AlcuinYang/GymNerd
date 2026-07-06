@@ -72,7 +72,7 @@ private struct OptionCard: View {
     let isMultiple: Bool
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: .spacingLG) {
             ZStack {
                 Circle()
                     .fill(isSelected ? Color.brandLight.opacity(0.96) : Color.backgroundSecondary.opacity(0.92))
@@ -116,8 +116,8 @@ private struct OptionCard: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 18)
+        .padding(.horizontal, .spacingXL)
+        .padding(.vertical, .spacingLG)
         .background(isSelected ? Color.brandLight.opacity(0.92) : Color.backgroundPrimary.opacity(0.96))
         .overlay(
             RoundedRectangle(cornerRadius: .radiusXXL, style: .continuous)

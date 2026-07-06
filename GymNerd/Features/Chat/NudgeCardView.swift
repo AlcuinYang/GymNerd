@@ -30,22 +30,7 @@ struct NudgeCardView: View {
                 .clipShape(Capsule())
         }
         .padding(.spacingLG)
-        .background(.ultraThinMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: .radiusXL, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: .radiusXL, style: .continuous)
-                .strokeBorder(.white.opacity(0.25), lineWidth: 1)
-        )
-        .shadow(color: Color.brandPrimary.opacity(0.06), radius: 12, x: 0, y: 4)
-        .background(
-            RoundedRectangle(cornerRadius: .radiusXL, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.brandPrimary, Color.brandAccent],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-        )
+        // 深色品牌 tint 保证白色前景可读；玻璃材质卡片不加阴影（DESIGN.md 10.1）
+        .liquidGlassCard(tint: Color.brandPrimary.opacity(0.85), interactive: true)
     }
 }

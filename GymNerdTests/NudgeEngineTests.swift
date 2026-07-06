@@ -56,7 +56,8 @@ struct NudgeEngineTests {
             activePlan: plan,
             currentDate: now,
             pendingNudges: [],
-            profileGaps: []
+            profileGaps: [],
+            memories: []
         )
     }
 }

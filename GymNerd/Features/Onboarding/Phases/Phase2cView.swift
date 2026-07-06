@@ -8,10 +8,10 @@ struct Phase2cView: View {
             title: viewModel.phase2Title,
             content: {
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 14) {
+                    VStack(spacing: .spacingMD) {
                         OptionCardGroup(options: viewModel.dietaryOptions, selections: $viewModel.selectedDietaryRestrictions)
 
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: .spacingSM) {
                             Text("补充说明（可选）")
                                 .font(.system(size: 14, weight: .semibold, design: .rounded))
                                 .foregroundStyle(Color.textSecondary)
@@ -24,7 +24,7 @@ struct Phase2cView: View {
                                 .onboardingInputShell()
                         }
                     }
-                    .padding(.bottom, 24)
+                    .padding(.bottom, .spacing2XL)
                 }
                 .scrollDismissesKeyboard(.interactively)
                 .toolbar {

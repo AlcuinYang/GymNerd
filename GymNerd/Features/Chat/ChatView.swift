@@ -101,10 +101,13 @@ struct ChatView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             withAnimation(.easeOut(duration: 0.25)) { keyboardHeight = 0 }
         }
+        .onAppear {
+            viewModel.configure(memoryExtractor: appContainer.memoryExtractor)
+        }
     }
 
     private var composerDock: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: .spacingMD) {
             if viewModel.hasBubbles {
                 QuickActionBarView(actions: viewModel.quickActions) { action in
                     Task {

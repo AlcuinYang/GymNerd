@@ -34,9 +34,14 @@ final class ChatViewModel: ObservableObject {
     private let chatService = ChatAgentService()
     private let contextBuilder = ContextBuilder()
     private let memoryService = ConversationMemoryService()
+    private var memoryExtractor: MemoryExtractor?
     private var hasLoadedPersistedConversation = false
     // 缓存当前会话，避免每次 send() 重新 fetch 导致 SwiftData 谓词失败时创建新会话
     private var cachedSession: ConversationSession?
+
+    func configure(memoryExtractor: MemoryExtractor) {
+        self.memoryExtractor = memoryExtractor
+    }
 
     // MARK: - Computed helpers
 
@@ -82,6 +87,7 @@ final class ChatViewModel: ObservableObject {
             history = []
             NSLog("[ChatViewModel] preparedHistory count=0 roles=[]")
         }
+        var turnSucceeded = false
         do {
             var assistantRawText = ""
             var didCompleteToolCall = false
@@ -120,6 +126,7 @@ final class ChatViewModel: ObservableObject {
             if didCompleteToolCall == false {
                 pendingIntent = extractPendingIntent(from: assistantRawText)
             }
+            turnSucceeded = true
         } catch let llmError as LLMError {
             print("[ChatViewModel] LLMError: \(llmError)")
             // 移除末尾的空 assistant bubble
@@ -131,14 +138,23 @@ final class ChatViewModel: ObservableObject {
             updateLastAssistantBubble { $0.text = "处理失败：\(error.localizedDescription)" }
         }
 
-        if let session {
-            let assistantMessage = lastAssistantText()
-            if let assistantMessage {
-                memoryService.appendTurn(
-                    session: session,
-                    userMessage: message,
-                    assistantMessage: assistantMessage
-                )
+        // 只记录成功的回合：失败时气泡是错误占位文本（或已被移除，取到的是上一条旧回复），
+        // 写入会话记忆或触发记忆提取都会污染数据
+        if turnSucceeded, let session, let assistantMessage = lastAssistantText() {
+            memoryService.appendTurn(
+                session: session,
+                userMessage: message,
+                assistantMessage: assistantMessage
+            )
+
+            if let memoryExtractor {
+                Task { @MainActor in
+                    await memoryExtractor.extractAndSave(
+                        userMessage: message,
+                        assistantReply: assistantMessage,
+                        modelContext: modelContext
+                    )
+                }
             }
         }
 
